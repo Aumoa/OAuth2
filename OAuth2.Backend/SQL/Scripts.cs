@@ -29,6 +29,7 @@ public class Scripts : IScripts
         yield return new RenameMacOsApplicationTypeToDesktop();
         yield return new AddAccountProfileImage();
         yield return new AddApplicationRoles();
+        yield return new AddOrganizationSubjects();
     }
 
     private class Init : IScript

@@ -36,6 +36,25 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
                 "Unsupported OAuth application type.");
         }
 
+        var applicationId = id;
+        using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        // Lock the owner to serialize creation with organization deletion.
+        var isOrganization = ApplicationOwnerIds.IsReservedAccountId(ownerId);
+        var ownerQuery = isOrganization
+            ? "SELECT `sub` FROM `organization` WHERE @ownerId = CONCAT(@prefix, LOWER(SHA2(`sub`, 256))) FOR UPDATE"
+            : "SELECT `sub` FROM `account` WHERE `id` = @ownerId FOR UPDATE";
+        var ownerSub = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+            ownerQuery, new { ownerId, prefix = ApplicationOwnerIds.OrganizationPrefix },
+            transaction, cancellationToken: cancellationToken));
+        if (ownerSub is null)
+        {
+            return null;
+        }
+        id = ApplicationClientIds.Create(ownerSub, applicationId, isOrganization);
+
         var application = new OAuthApplication
         {
             Id = id,
@@ -46,20 +65,16 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
             CreatedAt = DateTime.UtcNow
         };
 
-        using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
-        await connection.OpenAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-
         var ownerOrganizationId = await GetOwnerOrganizationIdAsync(
             connection,
             transaction,
             ownerId,
             cancellationToken);
 
-        const string QUERY = "INSERT INTO `client` (`id`, `owner_id`, `name`, `application_type`, `created_at`) VALUES (@Id, @OwnerId, @Name, @ApplicationType, @CreatedAt)";
+        const string QUERY = "INSERT INTO `client` (`id`, `owner_id`, `application_id`, `name`, `application_type`, `created_at`) VALUES (@Id, @OwnerId, @applicationId, @Name, @ApplicationType, @CreatedAt)";
         var command = new CommandDefinition(
             QUERY,
-            application,
+            new { application.Id, application.OwnerId, applicationId, application.Name, application.ApplicationType, application.CreatedAt },
             transaction,
             cancellationToken: cancellationToken);
 
@@ -422,7 +437,7 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
         string ownerId,
         CancellationToken cancellationToken)
     {
-        const string QUERY = "SELECT `id` FROM `organization` WHERE @ownerId = CONCAT(@organizationPrefix, LOWER(SHA2(`id`, 256))) LIMIT 1";
+        const string QUERY = "SELECT `id` FROM `organization` WHERE @ownerId = CONCAT(@organizationPrefix, LOWER(SHA2(`sub`, 256))) LIMIT 1";
         var command = new CommandDefinition(
             QUERY,
             new

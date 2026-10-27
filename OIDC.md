@@ -55,7 +55,7 @@ requests to `OAuth2.Backend`.
 
 ## Client setup
 
-1. Create an application and use its ID as `client_id`.
+1. Create an application and use the generated ID returned by the server as `client_id`.
 2. Register the client's exact callback URL as a redirect URI.
 3. Keep `openid` enabled and select any additional claim scopes.
 4. Configure the client as a public/no-secret OIDC client with Authorization
@@ -80,3 +80,27 @@ Authorization requests must include `client_id`, `redirect_uri`,
 `code_challenge_method=S256`. The token request uses form encoding with
 `grant_type=authorization_code`, the returned code, the same client and
 redirect URI, and the matching `code_verifier`.
+
+## Application identifiers
+
+Existing applications retain their OAuth client IDs. New registrations accept an
+application ID (up to 128 characters) unique within the owner. The server issues
+`p:{encoded-account-sub}:{application-id}` for personal applications and
+`o:{encoded-organization-sub}:{application-id}` for organization applications.
+The subject is encoded as unpadded base64url of its UTF-8 bytes. Always copy the
+returned client ID for OAuth requests; the input application ID alone is not the
+OAuth client ID. Generated client IDs and all database references support 320 characters.
+
+Organizations receive an immutable random subject independent of their reusable
+URL ID. Deleting and recreating an organization with the same URL ID issues a new
+subject and a distinct application owner key. Migration 23 backfills subjects and
+moves existing organization application ownership without changing client IDs.
+Apply it with application writers stopped and deploy Backend and Frontend together.
+The migration requires forward fixes rather than automatic rollback because issued
+identifiers cannot safely be discarded. Deleting and recreating an application
+within the same owner may reuse its generated client ID, as before.
+
+To run the MySQL migration/repository integration test, point
+`OAUTH2_TEST_MYSQL_PORT` at a disposable local MySQL 8 instance with an empty root
+password, then run `dotnet test OAuth2.Backend.Tests`. The test creates and removes
+its own database. Without this variable the integration test is skipped.

@@ -238,6 +238,7 @@ public sealed class OrganizationsController(
     private static OrganizationSummary ToSummary(OrganizationMembership membership) => new()
     {
         Id = membership.Organization.Id,
+        Sub = membership.Organization.Sub,
         Name = membership.Organization.Name,
         Role = membership.Role,
         CreatedAt = membership.Organization.CreatedAt

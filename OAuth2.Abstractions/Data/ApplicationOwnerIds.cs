@@ -7,11 +7,11 @@ public static class ApplicationOwnerIds
 {
     public const string OrganizationPrefix = "organization:";
 
-    public static string CreateForOrganization(string organizationId)
+    public static string CreateForOrganization(string organizationSub)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(organizationId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(organizationSub);
 
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(organizationId));
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(organizationSub));
         return $"{OrganizationPrefix}{Convert.ToHexStringLower(hash)}";
     }
 

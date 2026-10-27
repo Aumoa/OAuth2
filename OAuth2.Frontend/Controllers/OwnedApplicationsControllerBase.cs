@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text.Json;
+using OAuth2.DataTransfer;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using OAuth2.Data;
@@ -51,9 +53,12 @@ public abstract class OwnedApplicationsControllerBase(
             return new(OwnerResolutionStatus.BackendFailure, null, organization);
         }
 
+        var summary = JsonSerializer.Deserialize<OrganizationSummary>(
+            organization.Content!, new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            ?? throw new InvalidOperationException("Missing organization response.");
         return new(
             OwnerResolutionStatus.Success,
-            ApplicationOwnerIds.CreateForOrganization(organizationId));
+            ApplicationOwnerIds.CreateForOrganization(summary.Sub));
     }
 
     protected IActionResult? OwnerResolutionError(OwnerResolution owner) => owner.Status switch

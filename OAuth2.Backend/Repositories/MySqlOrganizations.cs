@@ -21,6 +21,7 @@ internal sealed class MySqlOrganizations(IOptions<MySqlOptions> mysqlOptions) : 
         var organization = new OAuthOrganization
         {
             Id = id,
+            Sub = Guid.NewGuid().ToString("N"),
             Name = name,
             CreatedAt = DateTime.UtcNow
         };
@@ -31,7 +32,7 @@ internal sealed class MySqlOrganizations(IOptions<MySqlOptions> mysqlOptions) : 
 
         try
         {
-            var applicationOwnerId = ApplicationOwnerIds.CreateForOrganization(id);
+            var applicationOwnerId = ApplicationOwnerIds.CreateForOrganization(organization.Sub);
             const string OWNER_CONFLICT_QUERY = """
                 SELECT `id`
                 FROM `account`
@@ -48,12 +49,12 @@ internal sealed class MySqlOrganizations(IOptions<MySqlOptions> mysqlOptions) : 
             }
 
             const string ORGANIZATION_QUERY = """
-                INSERT INTO `organization` (`id`, `name`, `created_by`, `created_at`)
-                VALUES (@Id, @Name, @accountId, @CreatedAt)
+                INSERT INTO `organization` (`id`, `sub`, `name`, `created_by`, `created_at`)
+                VALUES (@Id, @Sub, @Name, @accountId, @CreatedAt)
                 """;
             command = new CommandDefinition(
                 ORGANIZATION_QUERY,
-                new { organization.Id, organization.Name, accountId, organization.CreatedAt },
+                new { organization.Id, organization.Sub, organization.Name, accountId, organization.CreatedAt },
                 transaction,
                 cancellationToken: cancellationToken);
             if (await connection.ExecuteAsync(command) != 1)
@@ -173,7 +174,10 @@ internal sealed class MySqlOrganizations(IOptions<MySqlOptions> mysqlOptions) : 
             return OrganizationMutationStatus.ConfirmationMismatch;
         }
 
-        var applicationOwnerId = ApplicationOwnerIds.CreateForOrganization(id);
+        var organizationSub = await connection.QuerySingleAsync<string>(new CommandDefinition(
+            "SELECT `sub` FROM `organization` WHERE `id` = @id FOR UPDATE",
+            new { id }, transaction, cancellationToken: cancellationToken));
+        var applicationOwnerId = ApplicationOwnerIds.CreateForOrganization(organizationSub);
         const string OWNER_CONFLICT_QUERY = """
             SELECT `id`
             FROM `account`
@@ -321,6 +325,7 @@ internal sealed class MySqlOrganizations(IOptions<MySqlOptions> mysqlOptions) : 
     private const string OrganizationMembershipQuery = """
         SELECT
             `o`.`id` AS `Id`,
+            `o`.`sub` AS `Sub`,
             `o`.`name` AS `Name`,
             `o`.`created_at` AS `CreatedAt`,
             `m`.`role` AS `Role`
@@ -335,6 +340,7 @@ internal sealed class MySqlOrganizations(IOptions<MySqlOptions> mysqlOptions) : 
         Organization = new OAuthOrganization
         {
             Id = row.Id,
+            Sub = row.Sub,
             Name = row.Name,
             CreatedAt = row.CreatedAt
         },
@@ -344,6 +350,8 @@ internal sealed class MySqlOrganizations(IOptions<MySqlOptions> mysqlOptions) : 
     private sealed record OrganizationMembershipRow
     {
         public required string Id { get; init; }
+
+        public required string Sub { get; init; }
 
         public required string Name { get; init; }
 
