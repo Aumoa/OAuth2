@@ -1,6 +1,7 @@
 import { HttpStatusCodeError } from '../core/src/http-status-code-error';
 import { resolvePreferredLocale } from '../core/i18n/locale';
 import { router } from '../router';
+import { isValidPassword } from './password-policy';
 
 const pendingEmailVerificationSubKey = 'oauth2.pendingEmailVerificationSub';
 
@@ -127,6 +128,10 @@ export class RegisterForm {
   verify(): void {
     if (this.id.trim() === '' || this.password.trim() === '' || this.fullName.trim() === '' || this.email.trim() === '') {
       throw new Error('Invalid arguments.');
+    }
+
+    if (!isValidPassword(this.password)) {
+      throw new Error('Password does not meet the registration policy.');
     }
     
     const emailPattern = /^[^@\s]+@[^@\s]+\.[^@\s]+$/i;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Accounts, RegisterForm } from '../api/accounts.ts';
+import { isValidPassword } from '../api/password-policy.ts';
 import Expander from '../core/components/Expander.vue';
 import UnauthorizedForm from '../components/UnauthorizedForm.vue';
 import { HttpStatusCodeError } from '../core/src/http-status-code-error.ts';
@@ -77,6 +78,11 @@ async function continueAsync() {
     case 'password':
       if (password.value.trim() === '') {
         passwordInput.value?.notifyError(t('app.register.errors.passwordRequired'));
+        return;
+      }
+
+      if (!isValidPassword(password.value)) {
+        passwordInput.value?.notifyError(t('app.register.descriptions.password'));
         return;
       }
 

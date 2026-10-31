@@ -34,6 +34,12 @@ public partial record RegisterForm
             return false;
         }
 
+        if (!PasswordPolicy.IsValid(Password))
+        {
+            error = "body.password must contain at least 10 characters including uppercase, lowercase, digit, and special character";
+            return false;
+        }
+
         if (string.IsNullOrWhiteSpace(FullName))
         {
             error = "body.fullName is missing";
