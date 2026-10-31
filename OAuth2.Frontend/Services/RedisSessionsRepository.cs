@@ -43,7 +43,7 @@ internal sealed class RedisSessionsRepository(
 
         if (!string.IsNullOrWhiteSpace(currentSessionId))
         {
-            var updated = await TryUpdateExistingAsync(
+            var updated = await TryRotateExistingAsync(
                 currentSessionId,
                 userInfo,
                 sessionScope,
@@ -342,7 +342,7 @@ internal sealed class RedisSessionsRepository(
             "The browser session changed too frequently to update an account claim.");
     }
 
-    private async ValueTask<CreatedSession?> TryUpdateExistingAsync(
+    private async ValueTask<CreatedSession?> TryRotateExistingAsync(
         string sessionId,
         GrantedUserInfo userInfo,
         string sessionScope,
@@ -361,16 +361,22 @@ internal sealed class RedisSessionsRepository(
             }
 
             var update = UpdateRecord(current, userInfo, sessionScope, subject);
+            var replacementId = Pkce.CreateCodeVerifier();
+            var replacementKey = CreateKey(replacementId);
             var transaction = database.CreateTransaction();
             transaction.AddCondition(Condition.StringEqual(key, value));
+            transaction.AddCondition(Condition.KeyNotExists(replacementKey));
+            // Preserve remembered accounts while making the previous ID unusable
+            // in the same transaction. Never leave an alias from the old ID.
             _ = transaction.StringSetAsync(
-                key,
+                replacementKey,
                 Serialize(update.Record),
                 RemainingLifetime(update.Record));
+            _ = transaction.KeyDeleteAsync(key);
             if (await transaction.ExecuteAsync().WaitAsync(cancellationToken))
             {
                 return new CreatedSession(
-                    sessionId,
+                    replacementId,
                     update.Record.ExpiresAt,
                     update.SupersededTokens);
             }

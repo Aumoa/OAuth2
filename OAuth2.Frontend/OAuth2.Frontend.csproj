@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OAuth2.Abstractions\OAuth2.Abstractions.csproj" />
+    <InternalsVisibleTo Include="OAuth2.Frontend.Tests" />
   </ItemGroup>
 
   <Target Name="PublishVue"
