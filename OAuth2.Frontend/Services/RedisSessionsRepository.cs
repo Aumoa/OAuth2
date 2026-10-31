@@ -15,6 +15,7 @@ internal sealed class RedisSessionsRepository(
     IOptions<BffSessionOptions> sessionOptions) : ISessionsRepository
 {
     private const string KeyPrefix = "oauth2:frontend:session:";
+    private const string RetiredSession = "retired";
     private const int MaxUpdateAttempts = 8;
     private static readonly JsonSerializerOptions s_JsonOptions =
         new(JsonSerializerDefaults.Web);
@@ -355,6 +356,10 @@ internal sealed class RedisSessionsRepository(
         for (var attempt = 0; attempt < MaxUpdateAttempts; attempt++)
         {
             var value = await database.StringGetAsync(key).WaitAsync(cancellationToken);
+            if (value == RetiredSession)
+            {
+                throw new SessionChangedException();
+            }
             if (value.IsNullOrEmpty || !TryDeserialize(value, out var current))
             {
                 return null;
@@ -366,13 +371,13 @@ internal sealed class RedisSessionsRepository(
             var transaction = database.CreateTransaction();
             transaction.AddCondition(Condition.StringEqual(key, value));
             transaction.AddCondition(Condition.KeyNotExists(replacementKey));
-            // Preserve remembered accounts while making the previous ID unusable
-            // in the same transaction. Never leave an alias from the old ID.
+            // A tombstone distinguishes a concurrent sign-in from an expired
+            // session. It contains no credentials or alias to the replacement ID.
             _ = transaction.StringSetAsync(
                 replacementKey,
                 Serialize(update.Record),
                 RemainingLifetime(update.Record));
-            _ = transaction.KeyDeleteAsync(key);
+            _ = transaction.StringSetAsync(key, RetiredSession, RemainingLifetime(current));
             if (await transaction.ExecuteAsync().WaitAsync(cancellationToken))
             {
                 return new CreatedSession(
@@ -545,6 +550,11 @@ internal sealed class RedisSessionsRepository(
         RedisValue value,
         out BrowserSessionRecord record)
     {
+        if (value == RetiredSession)
+        {
+            record = null!;
+            return false;
+        }
         try
         {
             var parsed = JsonSerializer.Deserialize<BrowserSessionRecord>(

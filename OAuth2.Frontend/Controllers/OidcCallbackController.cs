@@ -63,10 +63,13 @@ public sealed class OidcCallbackController(
                 return BadRequest(new { error = "invalid_grant" });
             }
 
-            await browserSignIn.SignInAsync(
+            if (!await browserSignIn.SignInAsync(
                 HttpContext,
                 response.Value,
-                cancellationToken);
+                cancellationToken))
+            {
+                return Conflict(new { error = "session_changed", description = "Refresh the page and try signing in again." });
+            }
             return Redirect("/");
         }
         finally

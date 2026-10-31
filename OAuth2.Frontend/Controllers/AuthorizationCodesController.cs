@@ -42,10 +42,13 @@ public sealed class AuthorizationCodesController(
         var login = response.Value;
         if (login.SessionGrant is not null)
         {
-            await browserSignIn.SignInAsync(
+            if (!await browserSignIn.SignInAsync(
                 HttpContext,
                 login.SessionGrant,
-                cancellationToken);
+                cancellationToken))
+            {
+                return Conflict(new { error = "session_changed", description = "Refresh the page and try signing in again." });
+            }
         }
 
         return Ok(login with { SessionGrant = null });

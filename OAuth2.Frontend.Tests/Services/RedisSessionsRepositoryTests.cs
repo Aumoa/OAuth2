@@ -1,6 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
+using OAuth2.Controllers;
 using OptionsFactory = Microsoft.Extensions.Options.Options;
 using OAuth2.DataTransfer;
 using OAuth2.OpenId;
@@ -63,24 +67,79 @@ public sealed class RedisSessionsRepositoryTests : IAsyncLifetime
     }
 
     [RedisFact]
-    public async Task ConcurrentSignIns_ConsumeOldSessionOnlyOnce()
+    public async Task ConcurrentSignIns_RejectLoserWithoutSplittingRememberedAccounts()
     {
         var first = await CreateAsync("alice", "alice-token");
-        var grants = await Task.WhenAll(
-            m_Sessions.CreateAsync(Grant("bob", "bob-token"), InternalOidcAuthorization.Scope, first.Id).AsTask(),
-            m_Sessions.CreateAsync(Grant("carol", "carol-token"), InternalOidcAuthorization.Scope, first.Id).AsTask());
-        m_SessionIds.AddRange(grants.Select(grant => grant.Id));
+        async Task<CreatedSession?> AttemptAsync(string id)
+        {
+            try
+            {
+                return await m_Sessions.CreateAsync(Grant(id, id + "-token"), InternalOidcAuthorization.Scope, first.Id);
+            }
+            catch (SessionChangedException)
+            {
+                return null;
+            }
+        }
+        var results = await Task.WhenAll(AttemptAsync("bob"), AttemptAsync("carol"));
+        var winner = Assert.Single(results, result => result.HasValue)!.Value;
+        Assert.Single(results, result => !result.HasValue);
+        m_SessionIds.Add(winner.Id);
 
         Assert.Null(await m_Sessions.GetAsync(first.Id));
-        Assert.NotEqual(grants[0].Id, grants[1].Id);
-        var accounts = new List<RememberedAccount>();
-        foreach (var grant in grants)
-        {
-            Assert.NotNull(await m_Sessions.GetAsync(grant.Id));
-            accounts.AddRange(await m_Sessions.GetRememberedAccountsAsync(grant.Id));
-        }
+        Assert.NotNull(await m_Sessions.GetAsync(winner.Id));
+        var accounts = await m_Sessions.GetRememberedAccountsAsync(winner.Id);
         Assert.Single(accounts, account => account.Id == "alice");
-        Assert.Equal(3, accounts.Count);
+        Assert.Equal(2, accounts.Count);
+        await Assert.ThrowsAsync<SessionChangedException>(() =>
+            m_Sessions.CreateAsync(Grant("dave", "dave-token"), InternalOidcAuthorization.Scope, first.Id).AsTask());
+        // The retained marker must never expose the new ID or old credentials.
+        Assert.Equal("retired", (string?)await m_Connection.GetDatabase().StringGetAsync(Key(first.Id)));
+    }
+
+    [RedisFact]
+    public async Task MissingSession_StartsFreshWithServerGeneratedId()
+    {
+        var unknownId = Pkce.CreateCodeVerifier();
+        var created = await CreateAsync("alice", "alice-token", unknownId);
+        Assert.NotEqual(unknownId, created.Id);
+        Assert.NotNull(await m_Sessions.GetAsync(created.Id));
+        Assert.Single(await m_Sessions.GetRememberedAccountsAsync(created.Id));
+    }
+
+    [RedisFact]
+    public async Task BrowserSignIn_ReplacesCookieAndAllowsRestartWithoutInvalidatingWinner()
+    {
+        var first = await CreateAsync("alice", "alice-token");
+        var backend = System.Reflection.DispatchProxy.Create<IBackendClient, SessionConflictTests.StubProxy>();
+        ((SessionConflictTests.StubProxy)(object)backend).Handler = (method, args) =>
+            throw new InvalidOperationException("No token revocation is expected when adding another account.");
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Cookie = $"__Host-oauth2_session={first.Id}";
+        var options = OptionsFactory.Create(new SessionOptions());
+        var signIn = new BrowserSessionSignIn(m_Sessions, backend, options, NullLogger<BrowserSessionSignIn>.Instance);
+
+        Assert.True(await signIn.SignInAsync(context, Grant("bob", "bob-token"), default));
+        var cookie = Assert.Single(context.Response.Headers.SetCookie)!;
+        var winnerId = cookie.Split(';')[0].Split('=', 2)[1];
+        m_SessionIds.Add(winnerId);
+        Assert.NotEqual(first.Id, winnerId);
+        Assert.Null(await m_Sessions.GetAsync(first.Id));
+        Assert.Equal(2, (await m_Sessions.GetRememberedAccountsAsync(winnerId)).Count);
+
+        // A user who never received the winning response can explicitly clear
+        // the retired cookie; this must not revoke the winning browser session.
+        var restart = new DefaultHttpContext();
+        restart.Request.Headers.Cookie = $"__Host-oauth2_session={first.Id}";
+        restart.Request.Headers["X-OAuth2-Action"] = "1";
+        var controller = new SessionsController(m_Sessions, backend, options, NullLogger<SessionsController>.Instance)
+        {
+            ControllerContext = new() { HttpContext = restart }
+        };
+        Assert.IsType<NoContentResult>(await controller.DeleteAsync(default));
+        Assert.Contains(restart.Response.Headers.SetCookie, value => value!.StartsWith("__Host-oauth2_session=;", StringComparison.Ordinal));
+        Assert.NotNull(await m_Sessions.GetAsync(winnerId));
+        Assert.NotNull(await m_Sessions.GetAsync((await CreateAsync("alice", "fresh-token")).Id));
     }
 
     private async Task<CreatedSession> CreateAsync(string id, string token, string? current = null)

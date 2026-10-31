@@ -436,6 +436,7 @@ export const appMessages = {
         removeAccountLabel: '{account} 계정 삭제',
         confirmRemoveAccount: '{account} 계정을 이 브라우저에서 삭제할까요?',
         useAnotherAccount: '다른 계정으로 계속',
+        restartSignIn: '로그인 다시 시작',
         offlineConsentTitle: '{client}의 오프라인 접근을 허용합니다.',
         offlineConsentDescription: '로그인하지 않은 동안에도 이 애플리케이션이 새 액세스 토큰을 발급받을 수 있습니다. 언제든 애플리케이션에서 권한을 철회할 수 있습니다.',
         errors: {
@@ -445,6 +446,7 @@ export const appMessages = {
           accountLookupFailed: '계정 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.',
           passwordRequired: '암호를 입력하세요.',
           invalidPassword: '암호가 올바르지 않습니다.',
+          sessionChanged: '다른 요청에서 로그인 상태가 변경되었습니다. 완료될 때까지 기다린 후 로그인을 다시 시작해 주세요.',
           failed: '로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.',
           accountListFailed: '저장된 계정을 불러오지 못했습니다. ID와 암호로 로그인해 주세요.',
           rememberedSignInFailed: '저장된 계정으로 로그인하지 못했습니다. 잠시 후 다시 시도해 주세요.',
@@ -934,6 +936,7 @@ export const appMessages = {
         removeAccountLabel: 'Remove {account}',
         confirmRemoveAccount: 'Remove {account} from this browser?',
         useAnotherAccount: 'Use another account',
+        restartSignIn: 'Restart sign-in',
         offlineConsentTitle: 'Allow offline access for {client}.',
         offlineConsentDescription: 'This application can obtain new access tokens while you are signed out. You can revoke access from the application at any time.',
         errors: {
@@ -943,6 +946,7 @@ export const appMessages = {
           accountLookupFailed: 'Could not check the account. Please try again later.',
           passwordRequired: 'Enter your password.',
           invalidPassword: 'The password is incorrect.',
+          sessionChanged: 'Another request changed your sign-in session. Wait for it to finish, then restart sign-in.',
           failed: 'Sign-in failed. Please try again later.',
           accountListFailed: 'Saved accounts could not be loaded. Sign in with your ID and password.',
           rememberedSignInFailed: 'Could not sign in with the saved account. Please try again later.',
@@ -1413,6 +1417,7 @@ export const appMessages = {
         removeAccountLabel: '{account}を削除',
         confirmRemoveAccount: 'このブラウザーから{account}を削除しますか？',
         useAnotherAccount: '別のアカウントを使用',
+        restartSignIn: 'ログインをやり直す',
         offlineConsentTitle: '{client}のオフラインアクセスを許可します。',
         offlineConsentDescription: 'ログアウト中でも、このアプリケーションは新しいアクセストークンを取得できます。アクセス権はいつでもアプリケーションから取り消せます。',
         errors: {
@@ -1422,6 +1427,7 @@ export const appMessages = {
           accountLookupFailed: 'アカウントを確認できませんでした。しばらくしてからもう一度お試しください。',
           passwordRequired: 'パスワードを入力してください。',
           invalidPassword: 'パスワードが正しくありません。',
+          sessionChanged: '別のリクエストでログイン状態が変更されました。完了を待ってからログインをやり直してください。',
           failed: 'ログインに失敗しました。しばらくしてからもう一度お試しください。',
           accountListFailed: '保存済みのアカウントを読み込めませんでした。IDとパスワードでログインしてください。',
           rememberedSignInFailed: '保存済みのアカウントでログインできませんでした。しばらくしてからもう一度お試しください。',

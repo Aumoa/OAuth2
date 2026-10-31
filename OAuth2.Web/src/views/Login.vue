@@ -25,6 +25,7 @@ const failedPictures = ref<Set<string>>(new Set());
 const idInput = ref<InstanceType<typeof FloatingInput> | null>(null);
 const passwordInput = ref<InstanceType<typeof FloatingInput> | null>(null);
 const consentGranted = ref(false);
+const sessionChanged = ref(false);
 const clientName = ref<string | null>(null);
 
 const authorization = computed<AuthorizationRequest | null>(() => {
@@ -113,6 +114,20 @@ function useAnotherAccount(): void {
   setTimeout(() => idInput.value?.focus(), 100);
 }
 
+async function restartSignInAsync(): Promise<void> {
+  if (requesting.value) {
+    return;
+  }
+  requesting.value = true;
+  try {
+    await Sessions.deleteAsync();
+    window.location.reload();
+  } catch {
+    errorMessage.value = t('app.login.errors.failed');
+    requesting.value = false;
+  }
+}
+
 function requirePassword(account: RememberedAccount): void {
   errorMessage.value = null;
   id.value = account.id;
@@ -138,6 +153,7 @@ async function continueWithRememberedAccountAsync(
   account: RememberedAccount,
 ): Promise<void> {
   if (requesting.value
+    || sessionChanged.value
     || authorization.value === null
     || (requiresOfflineAccessConsent.value && !consentGranted.value)) {
     return;
@@ -196,6 +212,7 @@ async function removeRememberedAccountAsync(
 
 async function continueAsync() {
   if (requesting.value
+    || sessionChanged.value
     || authorization.value === null
     || (requiresOfflineAccessConsent.value && !consentGranted.value)) {
     return;
@@ -243,6 +260,9 @@ async function continueAsync() {
       } catch (error) {
         if (error instanceof HttpStatusCodeError && error.status === 401) {
           passwordInput.value?.notifyError(t('app.login.errors.invalidPassword'));
+        } else if (error instanceof HttpStatusCodeError && error.status === 409) {
+          sessionChanged.value = true;
+          errorMessage.value = t('app.login.errors.sessionChanged');
         } else {
           passwordInput.value?.notifyError(t('app.login.errors.failed'));
         }
@@ -501,6 +521,9 @@ button:disabled {
         {{ t('app.login.offlineConsentDescription') }}
       </span>
     </label>
+    <button v-if="sessionChanged" type="button" class="app-button" :disabled="requesting" @click="restartSignInAsync">
+      {{ t('app.login.restartSignIn') }}
+    </button>
     <p v-if="state === 'loading'" class="status-message" role="status">
       {{ t('app.login.loadingAccounts') }}
     </p>
@@ -520,7 +543,7 @@ button:disabled {
           <button
             type="button"
             class="remembered-account"
-            :disabled="requesting || (requiresOfflineAccessConsent && !consentGranted)"
+            :disabled="requesting || sessionChanged || (requiresOfflineAccessConsent && !consentGranted)"
             @click="continueWithRememberedAccountAsync(account)"
           >
             <img
@@ -593,7 +616,7 @@ button:disabled {
         <button
           type="submit"
           class="app-button accent-button"
-          :disabled="requesting || (requiresOfflineAccessConsent && !consentGranted)"
+          :disabled="requesting || sessionChanged || (requiresOfflineAccessConsent && !consentGranted)"
         >
           {{ t('app.common.actions.continue') }}
         </button>
