@@ -11,8 +11,8 @@
   "dependencies": {
     "material-symbols": "^0.45.7",
     "pinia": "^3.0.4",
-    "vue": "^3.5.39",
-    "vue-i18n": "^11.4.6",
+    "vue": "^3.5.44",
+    "vue-i18n": "^11.4.16",
     "vue-router": "^5.1.0"
   },
   "devDependencies": {
@@ -20,7 +20,7 @@
     "@vitejs/plugin-vue": "^6.0.7",
     "@vue/tsconfig": "^0.9.1",
     "typescript": "~6.0.2",
-    "vite": "^8.1.1",
+    "vite": "^8.3.5",
     "vue-tsc": "^3.3.5"
   }
 }
