@@ -13,6 +13,17 @@ builder.Services.AddResponseCompression(options => options.EnableForHttps = true
 
 var app = builder.Build();
 
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        context.Response.Headers.ContentSecurityPolicy = "frame-ancestors 'none'";
+        context.Response.Headers.XFrameOptions = "DENY";
+        return Task.CompletedTask;
+    });
+    await next(context);
+});
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseHsts();

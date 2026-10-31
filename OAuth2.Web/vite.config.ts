@@ -19,6 +19,10 @@ export default defineConfig(({ command }) => {
     server: {
       host: 'localhost',
       https,
+      headers: {
+        'Content-Security-Policy': "frame-ancestors 'none'",
+        'X-Frame-Options': 'DENY',
+      },
       proxy: {
         '/api': {
           target: 'https://localhost:7140',
