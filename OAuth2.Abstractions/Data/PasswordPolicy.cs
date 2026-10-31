@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace OAuth2.Data;
 
 public static class PasswordPolicy
@@ -8,25 +6,28 @@ public static class PasswordPolicy
 
     public static bool IsValid(string? password)
     {
-        if (string.IsNullOrEmpty(password))
+        if (string.IsNullOrEmpty(password) || password.Length < MinimumLength)
         {
             return false;
         }
 
-        var length = 0;
         var uppercase = false;
         var lowercase = false;
         var digit = false;
         var special = false;
-        foreach (var character in password.EnumerateRunes())
+        foreach (var character in password)
         {
-            length++;
-            uppercase |= character.Value is >= 'A' and <= 'Z';
-            lowercase |= character.Value is >= 'a' and <= 'z';
-            digit |= character.Value is >= '0' and <= '9';
-            special |= Rune.IsPunctuation(character) || Rune.IsSymbol(character);
+            if (character is < '!' or > '~')
+            {
+                return false;
+            }
+
+            uppercase |= character is >= 'A' and <= 'Z';
+            lowercase |= character is >= 'a' and <= 'z';
+            digit |= character is >= '0' and <= '9';
+            special |= !char.IsAsciiLetterOrDigit(character);
         }
 
-        return length >= MinimumLength && uppercase && lowercase && digit && special;
+        return uppercase && lowercase && digit && special;
     }
 }

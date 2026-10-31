@@ -36,7 +36,7 @@ public partial record RegisterForm
 
         if (!PasswordPolicy.IsValid(Password))
         {
-            error = "body.password must contain at least 10 characters including uppercase, lowercase, digit, and special character";
+            error = "body.password must contain at least 10 printable ASCII characters including uppercase, lowercase, digit, and special character, without whitespace";
             return false;
         }
 

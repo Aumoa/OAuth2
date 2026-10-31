@@ -14,6 +14,16 @@ public sealed class RegisterFormTests
     [InlineData("Abcdefghi1한")]
     [InlineData("Abcdefghi１!")]
     [InlineData("Abcdef1😀")]
+    [InlineData("Abcdefgh1😀")]
+    [InlineData("Abcdefgh1!😀")]
+    [InlineData("Abcdefgh1!한")]
+    [InlineData("Abcdefgh1! ")]
+    [InlineData(" Abcdefgh1!")]
+    [InlineData("Abcdefgh1!\t")]
+    [InlineData("Abcdefgh1!\n")]
+    [InlineData("Abcdefgh1!\u00a0")]
+    [InlineData("Abcdefgh1!\u007f")]
+    [InlineData("Abcdefgh1!\u200b")]
     public void Verify_RejectsPasswordsOutsidePolicy(string password)
     {
         var form = CreateForm(password);
@@ -26,7 +36,6 @@ public sealed class RegisterFormTests
     [InlineData("Abcdefgh1!")]
     [InlineData("Abcdefghi1!longer")]
     [InlineData("Abcdefgh1_")]
-    [InlineData("Abcdefgh1😀")]
     public void Verify_AcceptsPasswordsMeetingPolicy(string password)
     {
         Assert.True(CreateForm(password).Verify(out var error));

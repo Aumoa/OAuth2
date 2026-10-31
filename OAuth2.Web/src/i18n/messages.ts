@@ -455,7 +455,7 @@ export const appMessages = {
         title: '계정 등록',
         descriptions: {
           id: '사용할 ID를 입력하세요.',
-          password: '비밀번호는 최소 10글자이며 영문 대문자·소문자·숫자·특수문자를 각각 하나 이상 포함해야 합니다.',
+          password: '비밀번호는 최소 10글자이며 영문 대문자·소문자·숫자·ASCII 특수문자를 각각 하나 이상 포함해야 합니다. 공백·한글·이모지는 사용할 수 없습니다.',
           properties: '이름과 이메일을 입력하세요.',
         },
         errors: {
@@ -953,7 +953,7 @@ export const appMessages = {
         title: 'Create an account',
         descriptions: {
           id: 'Enter the ID you want to use.',
-          password: 'Use at least 10 characters, including an uppercase letter, a lowercase letter, a digit, and a special character.',
+          password: 'Use at least 10 characters with an uppercase letter, a lowercase letter, a digit, and an ASCII special character. Only ASCII letters, digits, and special characters are allowed; whitespace is not allowed.',
           properties: 'Enter your name and email address.',
         },
         errors: {
@@ -1432,7 +1432,7 @@ export const appMessages = {
         title: 'アカウントを作成',
         descriptions: {
           id: '使用するIDを入力してください。',
-          password: 'パスワードは10文字以上で、英大文字・英小文字・数字・特殊文字をそれぞれ1文字以上含めてください。',
+          password: 'パスワードは10文字以上で、英大文字・英小文字・数字・ASCII特殊文字をそれぞれ1文字以上含めてください。英数字とASCII特殊文字のみ使用でき、空白は使用できません。',
           properties: '氏名とメールアドレスを入力してください。',
         },
         errors: {
