@@ -1,13 +1,20 @@
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.StaticFiles;
 using OAuth2.Options;
 using OAuth2.OpenId;
+using OAuth2.Security;
 using OAuth2.Services;
 using BffSessionOptions = OAuth2.Options.SessionOptions;
 
 var builder = WebApplication.CreateBuilder(args);
+var tls = builder.Configuration.GetSection("BackendTls");
+using var tlsCertificates = builder.Environment.IsDevelopment() && !tls.Exists()
+    ? null
+    : BackendTlsCertificates.Load(tls["CertificatePath"], tls["PrivateKeyPath"], tls["CaCertificatePath"]);
 
 // Add services to the container.
-Configure(builder.Services, builder.Configuration);
+Configure(builder.Services, builder.Configuration, tlsCertificates);
 builder.Services.AddControllers();
 builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
 
@@ -96,7 +103,7 @@ static void MapSpaFallback(WebApplication app)
     });
 }
 
-static IServiceCollection Configure(IServiceCollection s, IConfiguration config)
+static IServiceCollection Configure(IServiceCollection s, IConfiguration config, BackendTlsCertificates? tlsCertificates)
 {
     s.Configure<RedisOptions>(config.GetRequiredSection(nameof(RedisOptions)));
     s.AddOptions<OAuthOptions>()
@@ -125,7 +132,24 @@ static IServiceCollection Configure(IServiceCollection s, IConfiguration config)
     s.AddScoped<ISessionsRepository, RedisSessionsRepository>();
     s.AddScoped<BrowserSessionSignIn>();
 
-    var backendUrl = config["OAuth2:BackendUrl"] ?? throw new InvalidOperationException("OAuth2:BackendUrl is not configured.");
-    s.AddHttpClient<IBackendClient, HttpBackendClient>(client => client.BaseAddress = new Uri(backendUrl));
+    var backendUrl = new Uri(config["OAuth2:BackendUrl"] ?? throw new InvalidOperationException("OAuth2:BackendUrl is not configured."));
+    var backendClient = s.AddHttpClient<IBackendClient, HttpBackendClient>(client => client.BaseAddress = backendUrl);
+    if (tlsCertificates is not null)
+    {
+        if (backendUrl.Scheme != Uri.UriSchemeHttps || backendUrl.UserInfo.Length != 0)
+        {
+            throw new InvalidOperationException("OAuth2:BackendUrl must be an HTTPS URL without user information when BackendTls is configured.");
+        }
+
+        backendClient.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            SslOptions = new SslClientAuthenticationOptions
+            {
+                ClientCertificates = new X509CertificateCollection { tlsCertificates.Certificate },
+                CertificateChainPolicy = tlsCertificates.CreateChainPolicy()
+            }
+        });
+    }
     return s;
 }

@@ -1,16 +1,45 @@
 using Amazon;
 using Amazon.SimpleEmail;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.Options;
 using OAuth2;
 using OAuth2.Localizational;
 using OAuth2.OpenId;
 using OAuth2.Options;
 using OAuth2.Repositories;
+using OAuth2.Security;
 using OAuth2.Services;
 using OAuth2.SQL;
 using SQLMigration;
 
 var builder = WebApplication.CreateBuilder(args);
+var tls = builder.Configuration.GetSection("BackendTls");
+using var tlsCertificates = builder.Environment.IsDevelopment() && !tls.Exists()
+    ? null
+    : BackendTlsCertificates.Load(tls["CertificatePath"], tls["PrivateKeyPath"], tls["CaCertificatePath"]);
+
+if (tlsCertificates is not null)
+{
+    if (builder.Configuration.GetSection("Kestrel:Endpoints").Exists())
+    {
+        throw new InvalidOperationException("Use BackendTls:Port to configure the Backend mTLS listener.");
+    }
+
+    var port = tls.GetValue<int?>("Port") ?? 8443;
+    var frontendName = tls["FrontendDnsName"] ?? "oauth2-frontend";
+    if (Uri.CheckHostName(frontendName) != UriHostNameType.Dns)
+    {
+        throw new InvalidOperationException("BackendTls:FrontendDnsName must be a DNS name.");
+    }
+
+    var frontendCertificate = new FrontendClientCertificate(tlsCertificates, frontendName);
+    builder.WebHost.ConfigureKestrel(server => server.ListenAnyIP(port, listener => listener.UseHttps(https =>
+    {
+        https.ServerCertificate = tlsCertificates.Certificate;
+        https.ClientCertificateMode = ClientCertificateMode.RequireCertificate;
+        https.ClientCertificateValidation = (certificate, _, _) => frontendCertificate.IsAllowed(certificate);
+    })));
+}
 
 // Add services to the container.
 Configure(builder.Services, builder.Configuration);
@@ -22,7 +51,10 @@ ValidateEmailLocalization(app.Services);
 _ = app.Services.GetRequiredService<OidcSigningKey>();
 
 app.UseRequestLocalization();
-app.UseHttpsRedirection();
+if (tlsCertificates is null)
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseAuthorization();
 

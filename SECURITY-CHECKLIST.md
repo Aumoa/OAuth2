@@ -96,6 +96,19 @@
 
 **재현 범위.** Kubernetes의 Ingress·Service·EndpointSlice·NetworkPolicy·워크로드 및 ConfigMap 참조와 Redis의 `CONFIG GET`, `ACL USERS`, `ACL GETUSER default`, `CLIENT LIST TYPE NORMAL`을 사용했다. ACL 플래그와 권한 범위, Pod별 연결 수만 남겼다. 운영에서 새 접근을 시도하지 않았으며 Secret 원문과 Redis 키·값은 읽지 않았다.
 
+## D1 Backend 격리 환경 재검증 · 2026-12-06
+
+**Backend 접근 제한·서비스 신원 인증은 격리 환경에서 충족 · 운영 적용 대기.** 로컬 K3s `v1.35.5+k3s1` 두 노드에서 Flannel과 내장 kube-router 정책 컨트롤러를 사용했다. Frontend와 Backend는 각각 다른 노드의 실제 앱 컨테이너로 실행했다. Backend의 TCP 8443 인바운드는 같은 네임스페이스의 Frontend 라벨을 선택한다. Backend는 전용 CA가 서명한 클라이언트 인증서의 `clientAuth` 용도와 지정한 Frontend DNS SAN을 검증하고, Frontend는 Backend 인증서의 CA와 호출 DNS 이름을 검증한다. [NetworkPolicy](deploy/kubernetes/backend-ingress-policy.yaml) · [배포 설정](deploy/kubernetes/README.md)
+
+| 검증 | 결과 |
+|---|---|
+| Frontend의 정상 호출 | 정책 아래에서 Frontend를 통한 `/jwks` 조회 HTTP 200. Backend가 발급한 JWKS의 `kid`를 확인했다. |
+| 허용되지 않은 워크로드 | 같은 네임스페이스의 다른 Pod는 Backend와 같은 노드 및 다른 노드에서 모두 차단됐다. 다른 네임스페이스에서 Frontend와 같은 라벨을 가진 Pod도 차단됐다. 세 출발지 모두 정책 적용 전 TCP 연결이 가능했고, 적용 후 Backend Service와 Pod IP 양쪽에서 TCP 연결이 거부됐다. |
+| 허용된 네트워크에서 인증서 거절 | 클라이언트 인증서 없음, 신뢰 CA가 발급했지만 DNS SAN이 다른 인증서, DNS SAN은 같지만 신뢰하지 않는 CA가 발급한 인증서 모두 TLS 연결 단계에서 거절됐다. Frontend도 Backend URL과 서버 인증서의 DNS SAN이 다르면 TLS 연결을 거절했다. |
+| 시작 조건과 회귀 | 운영 모드의 Frontend와 Backend는 mTLS 설정이 없으면 시작을 거절했다. 정책이 적용된 상태에서 Backend Pod를 교체한 뒤 TCP 상태 점검이 Ready였고 컨테이너 재시작은 0회였다. Frontend를 통한 `/jwks`는 다시 HTTP 200을 반환했다. 일회용 MySQL·Redis로 기존 .NET 테스트 226개가 통과했다. |
+
+운영 완료 기준에는 후보 정책 컨트롤러의 실제 집행 확인, 두 서비스의 인증서 및 포트 전환, 운영에서의 정상 호출·차단 증거가 남아 있다. 공유 Redis의 분리와 ACL·TLS 적용은 앞 절의 D1 운영 후속 조치에 포함된다. [격리 검증 스크립트](tests/backend-access/verify.ps1)
+
 ## 이 저장소에서 다시 실행하기
 
 - **기능 회귀** — 루트에서 `dotnet test OAuth2.slnx`. 일회용 MySQL 포트를 `OAUTH2_TEST_MYSQL_PORT`, 일회용 Redis 연결 문자열을 `OAUTH2_TEST_REDIS`에 지정한다. 실행 후 통과·실패·건너뜀 수를 모두 기록한다. [MySQL 테스트 조건](OAuth2.Backend.Tests/Repositories/MySqlFactAttribute.cs) · [Redis 테스트 조건](OAuth2.Frontend.Tests/Services/RedisFactAttribute.cs)

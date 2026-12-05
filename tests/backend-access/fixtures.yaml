@@ -1,0 +1,121 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+spec:
+  selector: {app: redis}
+  ports:
+    - port: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+spec:
+  selector:
+    matchLabels: {app: redis}
+  template:
+    metadata:
+      labels: {app: redis}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          readinessProbe:
+            tcpSocket: {port: 6379}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oauth2-backend-service
+spec:
+  selector: {app: oauth2-backend}
+  ports:
+    - port: 8443
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth2-backend
+spec:
+  selector:
+    matchLabels: {app: oauth2-backend}
+  template:
+    metadata:
+      labels: {app: oauth2-backend}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: k3d-oauth2-d1-server-0
+      containers:
+        - name: backend
+          image: oauth2-d1-backend:local
+          imagePullPolicy: Never
+          env:
+            - {name: ASPNETCORE_ENVIRONMENT, value: Production}
+            - {name: RedisOptions__ConnectionString, value: 'redis:6379'}
+            - {name: MigrationOptions__RunOnStartup, value: 'false'}
+            - {name: OpenId__SigningKeyPath, value: /certs/signing.key}
+            - {name: BackendTls__CertificatePath, value: /certs/tls.crt}
+            - {name: BackendTls__PrivateKeyPath, value: /certs/tls.key}
+            - {name: BackendTls__CaCertificatePath, value: /certs/ca.crt}
+          startupProbe:
+            tcpSocket: {port: 8443}
+            periodSeconds: 2
+            failureThreshold: 45
+          readinessProbe:
+            tcpSocket: {port: 8443}
+            periodSeconds: 2
+          livenessProbe:
+            tcpSocket: {port: 8443}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: certs, mountPath: /certs, readOnly: true}
+      volumes:
+        - name: certs
+          secret: {secretName: lab-backend-tls}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oauth2-service
+spec:
+  selector: {app: oauth2-frontend, component: frontend}
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth2-frontend
+spec:
+  selector:
+    matchLabels: {app: oauth2-frontend, component: frontend}
+  template:
+    metadata:
+      labels: {app: oauth2-frontend, component: frontend}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: k3d-oauth2-d1-agent-0
+      containers:
+        - name: frontend
+          image: oauth2-d1-frontend:local
+          imagePullPolicy: Never
+          env:
+            - {name: ASPNETCORE_ENVIRONMENT, value: Production}
+            - {name: ASPNETCORE_URLS, value: 'http://+:8080'}
+            - {name: RedisOptions__ConnectionString, value: 'redis:6379'}
+            - {name: OAuth2__BackendUrl, value: 'https://oauth2-backend-service:8443'}
+            - {name: BackendTls__CertificatePath, value: /certs/tls.crt}
+            - {name: BackendTls__PrivateKeyPath, value: /certs/tls.key}
+            - {name: BackendTls__CaCertificatePath, value: /certs/ca.crt}
+          readinessProbe:
+            tcpSocket: {port: 8080}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: certs, mountPath: /certs, readOnly: true}
+      volumes:
+        - name: certs
+          secret: {secretName: lab-frontend-tls}
