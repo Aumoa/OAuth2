@@ -23,6 +23,7 @@ import ApplicationRolesPanel from '../components/ApplicationRolesPanel.vue';
 import { HttpStatusCodeError } from '../core/src/http-status-code-error.ts';
 
 type ViewState = 'loading' | 'ready' | 'error' | 'notFound';
+type ConfigurationSection = 'redirectUris' | 'allowedScopes' | 'groupClaimMapping';
 type RedirectUriEntry = {
   id: number;
   value: string;
@@ -61,9 +62,9 @@ const groupClaimSelectors = ref<GroupClaimSelectorEntry[]>([]);
 const initialGroupClaimMapping = ref<GroupClaimMapping | null>(null);
 const groupClaimMappingError = ref<string | null>(null);
 const redirectUrisError = ref<string | null>(null);
-const saveError = ref<string | null>(null);
-const savedMessage = ref<string | null>(null);
-const isSaving = ref(false);
+const saveFeedback = ref<Partial<Record<ConfigurationSection, 'saved' | 'error'>>>({});
+const savingSection = ref<ConfigurationSection | null>(null);
+const isSaving = computed(() => savingSection.value !== null);
 const isDeleteDialogOpen = ref(false);
 const deleteConfirmation = ref('');
 const deleteError = ref<string | null>(null);
@@ -112,7 +113,7 @@ const hasAllowedScopeChanges = computed(() => (
   availableScopes.some(isScopeChanged)
 ));
 const hasOrganizationClaimScope = computed(() => (
-  allowedScopes.value.includes('groups') || allowedScopes.value.includes('organization')
+  includesOrganizationClaimScope(initialAllowedScopes.value)
 ));
 const isRolesScopeActive = computed(() => (
   application.value?.allowedScopes.includes('roles') === true
@@ -123,11 +124,11 @@ const hasGroupClaimMappingChanges = computed(() => (
     initialGroupClaimMapping.value,
   )
 ));
-const hasChanges = computed(() => (
-  hasRedirectUriChanges.value
-  || hasAllowedScopeChanges.value
-  || hasGroupClaimMappingChanges.value
-));
+const sectionChanges = {
+  redirectUris: hasRedirectUriChanges,
+  allowedScopes: hasAllowedScopeChanges,
+  groupClaimMapping: hasGroupClaimMappingChanges,
+};
 const groupClaimFormatPreview = computed(() => {
   if (groupClaimFormat.value === 'path') {
     return '["/organization", "/organization/group"]';
@@ -182,6 +183,22 @@ function createGroupClaimSelectorEntry(value = ''): GroupClaimSelectorEntry {
   return { id: nextGroupClaimSelectorId++, value };
 }
 
+function includesOrganizationClaimScope(scopes: string[]): boolean {
+  return scopes.includes('groups') || scopes.includes('organization');
+}
+
+function defaultGroupClaimMapping(): GroupClaimMapping {
+  return {
+    format: 'dash',
+    selectors: organizationId.value === undefined ? [] : [`/${organizationId.value}/*`],
+  };
+}
+
+function setGroupClaimMappingInput(mapping: GroupClaimMapping): void {
+  groupClaimFormat.value = mapping.format;
+  groupClaimSelectors.value = mapping.selectors.map(createGroupClaimSelectorEntry);
+}
+
 function cloneGroupClaimMapping(mapping: GroupClaimMapping | null): GroupClaimMapping | null {
   return mapping === null
     ? null
@@ -233,19 +250,13 @@ function isRedirectUriChanged(entry: RedirectUriEntry): boolean {
     : value !== entry.initialValue;
 }
 
-function clearSaveFeedback(): void {
-  saveError.value = null;
-  savedMessage.value = null;
-}
-
 function handleScopeChange(): void {
-  groupClaimMappingError.value = null;
-  clearSaveFeedback();
+  delete saveFeedback.value.allowedScopes;
 }
 
 function handleGroupClaimMappingInput(): void {
   groupClaimMappingError.value = null;
-  clearSaveFeedback();
+  delete saveFeedback.value.groupClaimMapping;
 }
 
 function addGroupClaimSelector(): void {
@@ -300,7 +311,7 @@ function validateGroupClaimMapping(mapping: GroupClaimMapping | null): boolean {
 
 function handleRedirectUriInput(): void {
   redirectUrisError.value = null;
-  clearSaveFeedback();
+  delete saveFeedback.value.redirectUris;
 }
 
 async function addRedirectUriAsync(): Promise<void> {
@@ -309,16 +320,14 @@ async function addRedirectUriAsync(): Promise<void> {
   }
 
   redirectUris.value.push(createRedirectUriEntry());
-  redirectUrisError.value = null;
-  clearSaveFeedback();
+  handleRedirectUriInput();
   await nextTick();
   redirectUriInputs.value[redirectUriInputs.value.length - 1]?.focus();
 }
 
 function removeRedirectUri(id: number): void {
   redirectUris.value = redirectUris.value.filter(entry => entry.id !== id);
-  redirectUrisError.value = null;
-  clearSaveFeedback();
+  handleRedirectUriInput();
 }
 
 function isLoopbackHostname(hostname: string): boolean {
@@ -429,6 +438,8 @@ async function loadApplicationAsync(): Promise<void> {
   groupClaimSelectors.value = [];
   initialGroupClaimMapping.value = null;
   groupClaimMappingError.value = null;
+  redirectUrisError.value = null;
+  saveFeedback.value = {};
   applicationSecrets.value = [];
   secretsLoadError.value = null;
   secretCreateError.value = null;
@@ -451,15 +462,8 @@ async function loadApplicationAsync(): Promise<void> {
     allowedScopes.value = [...loadedScopes];
     initialRedirectUris.value = [...details.redirectUris];
     initialAllowedScopes.value = [...loadedScopes];
-    const fallbackMapping: GroupClaimMapping = {
-      format: 'dash',
-      selectors: organizationId.value === undefined ? [] : [`/${organizationId.value}/*`],
-    };
-    const loadedMapping = details.groupClaimMapping ?? fallbackMapping;
-    groupClaimFormat.value = loadedMapping.format;
-    groupClaimSelectors.value = loadedMapping.selectors.map(createGroupClaimSelectorEntry);
+    setGroupClaimMappingInput(details.groupClaimMapping ?? defaultGroupClaimMapping());
     initialGroupClaimMapping.value = cloneGroupClaimMapping(details.groupClaimMapping);
-    clearSaveFeedback();
     state.value = 'ready';
     if (details.applicationType === 'web') {
       void loadApplicationSecretsAsync();
@@ -609,26 +613,33 @@ async function deleteApplicationSecretAsync(): Promise<void> {
   }
 }
 
-async function saveApplicationAsync(): Promise<void> {
-  if (!hasChanges.value || isSaving.value || isDeleting.value) {
+async function saveSectionAsync(section: ConfigurationSection): Promise<void> {
+  if (!sectionChanges[section].value || isSaving.value || isDeleting.value) {
     return;
   }
 
-  const redirectUriValues = normalizedRedirectUris();
-  saveError.value = null;
-  savedMessage.value = null;
-  if (!validateRedirectUris(redirectUriValues)) {
+  delete saveFeedback.value[section];
+  const redirectUriValues = section === 'redirectUris'
+    ? normalizedRedirectUris()
+    : initialRedirectUris.value;
+  if (section === 'redirectUris' && !validateRedirectUris(redirectUriValues)) {
     return;
   }
 
-  const groupClaimMapping = normalizedGroupClaimMapping();
-  if (!validateGroupClaimMapping(groupClaimMapping)) {
+  const scopes = section === 'allowedScopes' ? normalizedAllowedScopes() : initialAllowedScopes.value;
+  const hasClaimScope = includesOrganizationClaimScope(scopes);
+  let groupClaimMapping: GroupClaimMapping | null = null;
+  if (section === 'groupClaimMapping') {
+    groupClaimMapping = normalizedGroupClaimMapping();
+  } else if (hasClaimScope) {
+    groupClaimMapping = initialGroupClaimMapping.value ?? defaultGroupClaimMapping();
+  }
+  if (section === 'groupClaimMapping' && !validateGroupClaimMapping(groupClaimMapping)) {
     return;
   }
 
-  isSaving.value = true;
+  savingSection.value = section;
   try {
-    const scopes = normalizedAllowedScopes();
     await Applications.updateAsync(
       clientId.value,
       redirectUriValues,
@@ -637,14 +648,27 @@ async function saveApplicationAsync(): Promise<void> {
       organizationId.value,
     );
     if (isMounted && application.value !== null) {
-      redirectUris.value = redirectUriValues.map(value => createRedirectUriEntry(value, value));
-      allowedScopes.value = [...scopes];
-      initialRedirectUris.value = [...redirectUriValues];
-      initialAllowedScopes.value = [...scopes];
-      application.value.allowedScopes = [...scopes];
-      initialGroupClaimMapping.value = cloneGroupClaimMapping(groupClaimMapping);
-      application.value.groupClaimMapping = cloneGroupClaimMapping(groupClaimMapping);
-      savedMessage.value = t('app.applicationManagement.saved');
+      if (section === 'redirectUris') {
+        redirectUris.value = redirectUriValues.map(value => createRedirectUriEntry(value, value));
+        initialRedirectUris.value = redirectUriValues;
+        application.value.redirectUris = redirectUriValues;
+      }
+      if (section === 'allowedScopes') {
+        if (!hasClaimScope && hasOrganizationClaimScope.value) {
+          if (!hasGroupClaimMappingChanges.value) {
+            setGroupClaimMappingInput(defaultGroupClaimMapping());
+          }
+          handleGroupClaimMappingInput();
+        }
+        allowedScopes.value = [...scopes];
+        initialAllowedScopes.value = scopes;
+        application.value.allowedScopes = scopes;
+      }
+      if (section !== 'redirectUris') {
+        initialGroupClaimMapping.value = cloneGroupClaimMapping(groupClaimMapping);
+        application.value.groupClaimMapping = cloneGroupClaimMapping(groupClaimMapping);
+      }
+      saveFeedback.value[section] = 'saved';
     }
   } catch (error) {
     if (!isMounted) {
@@ -654,11 +678,11 @@ async function saveApplicationAsync(): Promise<void> {
     if (error instanceof HttpStatusCodeError && error.status === 404) {
       state.value = 'notFound';
     } else {
-      saveError.value = t('app.applicationManagement.errors.saveFailed');
+      saveFeedback.value[section] = 'error';
     }
   } finally {
     if (isMounted) {
-      isSaving.value = false;
+      savingSection.value = null;
     }
   }
 }
@@ -878,7 +902,7 @@ onBeforeUnmount(() => {
   text-align: right;
 }
 
-.configuration-form {
+.configuration-settings {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1496,6 +1520,7 @@ onBeforeUnmount(() => {
 
 .configuration-actions {
   display: flex;
+  margin-top: 14px;
   min-height: 40px;
   align-items: center;
   justify-content: flex-end;
@@ -1539,7 +1564,7 @@ onBeforeUnmount(() => {
   opacity: 0.64;
 }
 
-.configuration-form[aria-busy="true"] .form-action {
+.configuration-settings form[aria-busy="true"] .form-action {
   cursor: wait;
 }
 
@@ -1735,11 +1760,13 @@ onBeforeUnmount(() => {
         </span>
       </section>
 
-      <form class="configuration-form" :aria-busy="isSaving" @submit.prevent="saveApplicationAsync">
-        <section
+      <div class="configuration-settings">
+        <form
           class="settings-card redirect-uri-settings"
           :class="{ changed: hasRedirectUriChanges }"
           aria-labelledby="redirect-uris-title"
+          :aria-busy="savingSection === 'redirectUris'"
+          @submit.prevent="saveSectionAsync('redirectUris')"
         >
           <h2 id="redirect-uris-title" class="settings-title">
             {{ t('app.applicationManagement.redirectUrisTitle') }}
@@ -1797,9 +1824,37 @@ onBeforeUnmount(() => {
           <p v-else id="redirect-uris-hint" class="field-hint">
             {{ redirectUrisHint }}
           </p>
-        </section>
 
-        <section class="settings-card" aria-labelledby="allowed-scopes-title">
+          <div class="configuration-actions">
+            <p v-if="saveFeedback.redirectUris === 'error'" class="save-error" role="alert">
+              {{ t('app.applicationManagement.errors.saveFailed') }}
+            </p>
+            <p v-else-if="saveFeedback.redirectUris === 'saved'" class="save-message" role="status">
+              {{ t('app.applicationManagement.saved') }}
+            </p>
+            <button
+              type="submit"
+              class="app-button form-action primary"
+              :disabled="!hasRedirectUriChanges || isSaving || isDeleting"
+            >
+              <span
+                v-if="savingSection === 'redirectUris'"
+                class="material-symbols-outlined button-spinner"
+                aria-hidden="true"
+              >
+                progress_activity
+              </span>
+              <span>{{ t('app.applicationManagement.saveChanges') }}</span>
+            </button>
+          </div>
+        </form>
+
+        <form
+          class="settings-card"
+          aria-labelledby="allowed-scopes-title"
+          :aria-busy="savingSection === 'allowedScopes'"
+          @submit.prevent="saveSectionAsync('allowedScopes')"
+        >
           <h2 id="allowed-scopes-title" class="settings-title">
             {{ t('app.applicationManagement.allowedScopesTitle') }}
           </h2>
@@ -1820,13 +1875,38 @@ onBeforeUnmount(() => {
               </label>
             </li>
           </ul>
-        </section>
 
-        <section
+          <div class="configuration-actions">
+            <p v-if="saveFeedback.allowedScopes === 'error'" class="save-error" role="alert">
+              {{ t('app.applicationManagement.errors.saveFailed') }}
+            </p>
+            <p v-else-if="saveFeedback.allowedScopes === 'saved'" class="save-message" role="status">
+              {{ t('app.applicationManagement.saved') }}
+            </p>
+            <button
+              type="submit"
+              class="app-button form-action primary"
+              :disabled="!hasAllowedScopeChanges || isSaving || isDeleting"
+            >
+              <span
+                v-if="savingSection === 'allowedScopes'"
+                class="material-symbols-outlined button-spinner"
+                aria-hidden="true"
+              >
+                progress_activity
+              </span>
+              <span>{{ t('app.applicationManagement.saveChanges') }}</span>
+            </button>
+          </div>
+        </form>
+
+        <form
           v-if="hasOrganizationClaimScope"
           class="settings-card group-claim-settings"
           :class="{ changed: hasGroupClaimMappingChanges }"
           aria-labelledby="group-claims-title"
+          :aria-busy="savingSection === 'groupClaimMapping'"
+          @submit.prevent="saveSectionAsync('groupClaimMapping')"
         >
           <h2 id="group-claims-title" class="settings-title">
             {{ t('app.applicationManagement.groupClaims.title') }}
@@ -1914,23 +1994,31 @@ onBeforeUnmount(() => {
             <code>/organization-id/*</code>
             <span>{{ t('app.applicationManagement.groupClaims.allGroupsHint') }}</span>
           </div>
-        </section>
 
-        <div class="configuration-actions">
-          <p v-if="saveError" class="save-error" role="alert">{{ saveError }}</p>
-          <p v-else-if="savedMessage" class="save-message" role="status">{{ savedMessage }}</p>
-          <button
-            type="submit"
-            class="app-button form-action primary"
-            :disabled="!hasChanges || isSaving || isDeleting"
-          >
-            <span v-if="isSaving" class="material-symbols-outlined button-spinner" aria-hidden="true">
-              progress_activity
-            </span>
-            <span>{{ t('app.applicationManagement.saveChanges') }}</span>
-          </button>
-        </div>
-      </form>
+          <div class="configuration-actions">
+            <p v-if="saveFeedback.groupClaimMapping === 'error'" class="save-error" role="alert">
+              {{ t('app.applicationManagement.errors.saveFailed') }}
+            </p>
+            <p v-else-if="saveFeedback.groupClaimMapping === 'saved'" class="save-message" role="status">
+              {{ t('app.applicationManagement.saved') }}
+            </p>
+            <button
+              type="submit"
+              class="app-button form-action primary"
+              :disabled="!hasGroupClaimMappingChanges || isSaving || isDeleting"
+            >
+              <span
+                v-if="savingSection === 'groupClaimMapping'"
+                class="material-symbols-outlined button-spinner"
+                aria-hidden="true"
+              >
+                progress_activity
+              </span>
+              <span>{{ t('app.applicationManagement.saveChanges') }}</span>
+            </button>
+          </div>
+        </form>
+      </div>
 
       <ApplicationRolesPanel
         :client-id="clientId"
