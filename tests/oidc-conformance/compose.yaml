@@ -1,0 +1,83 @@
+name: oauth2-oidc-conformance
+
+services:
+  mongodb:
+    image: mongo:6.0.13
+
+  server:
+    image: registry.gitlab.com/openid/conformance-suite:release-v5.1.43
+    environment:
+      BASE_URL: https://nginx:8443
+      BASE_MTLS_URL: https://nginx:8444
+      MONGODB_HOST: mongodb
+      SPRING_PROFILES_ACTIVE: dev
+      OIDC_GOOGLE_CLIENTID: local-placeholder
+      OIDC_GOOGLE_SECRET: local-placeholder
+      OIDC_GITLAB_CLIENTID: local-placeholder
+      OIDC_GITLAB_SECRET: local-placeholder
+    depends_on:
+      - mongodb
+
+  nginx:
+    image: registry.gitlab.com/openid/conformance-suite/nginx:release-v5.1.43
+    ports:
+      - "127.0.0.1:18443:8443"
+    depends_on:
+      - server
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: oidc-local-root
+      MYSQL_DATABASE: oidc_conformance
+      MYSQL_USER: oidc_test
+      MYSQL_PASSWORD: oidc-local-db
+    healthcheck:
+      test: ["CMD", "mysql", "-h", "127.0.0.1", "-uoidc_test", "-poidc-local-db", "-e", "SELECT 1", "oidc_conformance"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  redis:
+    image: redis:7-alpine
+
+  backend:
+    image: mcr.microsoft.com/dotnet/aspnet:10.0
+    working_dir: /app
+    command: ["dotnet", "OAuth2.Backend.dll"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      OpenId__Issuer: https://frontend:8443
+      RedisOptions__ConnectionString: redis:6379
+      MySqlOptions__Server: mysql
+      MySqlOptions__Database: oidc_conformance
+      MySqlOptions__User: oidc_test
+      MySqlOptions__Password: oidc-local-db
+    volumes:
+      - ../../artifacts/oidc-conformance/backend:/app:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  frontend:
+    image: mcr.microsoft.com/dotnet/aspnet:10.0
+    working_dir: /app
+    command: ["dotnet", "OAuth2.Frontend.dll"]
+    ports:
+      - "127.0.0.1:19443:8443"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: https://+:8443
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /tls/frontend.crt
+      ASPNETCORE_Kestrel__Certificates__Default__KeyPath: /tls/frontend.key
+      OpenId__Issuer: https://frontend:8443
+      RedisOptions__ConnectionString: redis:6379
+      OAuth2__BackendUrl: http://backend:8080
+    volumes:
+      - ../../artifacts/oidc-conformance/frontend:/app:ro
+      - ../../artifacts/oidc-conformance/tls:/tls:ro
+    depends_on:
+      - backend
