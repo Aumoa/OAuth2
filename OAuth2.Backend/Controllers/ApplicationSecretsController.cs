@@ -15,17 +15,17 @@ public sealed class ApplicationSecretsController(
     [HttpPost]
     public async Task<IActionResult> CreateAsync(
         [FromRoute] string clientId,
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(ownerId))
+        if (string.IsNullOrWhiteSpace(clientId))
         {
             return BadRequest();
         }
 
         var application = await applications.GetOwnedApplicationAsync(
             clientId,
-            ownerId,
+            actor,
             cancellationToken);
         if (application is null)
         {
@@ -39,7 +39,7 @@ public sealed class ApplicationSecretsController(
 
         var existingSecrets = await applicationSecrets.GetOwnedAsync(
             clientId,
-            ownerId,
+            actor,
             cancellationToken);
         if (existingSecrets.Count >= IApplicationSecrets.MaxActiveSecrets)
         {
@@ -48,7 +48,7 @@ public sealed class ApplicationSecretsController(
 
         var generatedSecret = await applicationSecrets.AddAsync(
             clientId,
-            ownerId,
+            actor,
             cancellationToken);
         if (generatedSecret is null)
         {
@@ -63,17 +63,17 @@ public sealed class ApplicationSecretsController(
     [HttpGet]
     public async Task<IActionResult> GetAsync(
         [FromRoute] string clientId,
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(ownerId))
+        if (string.IsNullOrWhiteSpace(clientId))
         {
             return BadRequest();
         }
 
         var application = await applications.GetOwnedApplicationAsync(
             clientId,
-            ownerId,
+            actor,
             cancellationToken);
         if (application is null)
         {
@@ -82,7 +82,7 @@ public sealed class ApplicationSecretsController(
 
         var secrets = await applicationSecrets.GetOwnedAsync(
             clientId,
-            ownerId,
+            actor,
             cancellationToken);
         return Ok(secrets.Select(ToSummary).ToArray());
     }
@@ -91,11 +91,10 @@ public sealed class ApplicationSecretsController(
     public async Task<IActionResult> DeleteAsync(
         [FromRoute] string clientId,
         [FromRoute] long secretId,
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(clientId)
-            || string.IsNullOrWhiteSpace(ownerId)
             || secretId <= 0)
         {
             return BadRequest();
@@ -103,7 +102,7 @@ public sealed class ApplicationSecretsController(
 
         return await applicationSecrets.DeleteAsync(
             clientId,
-            ownerId,
+            actor,
             secretId,
             cancellationToken)
             ? NoContent()

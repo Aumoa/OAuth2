@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useApplicationManagementAccess } from '../api/useApplicationManagementAccess.ts';
 import { useI18n } from 'vue-i18n';
 import {
   onBeforeRouteLeave,
@@ -95,6 +96,7 @@ const organizationId = computed(() => {
 
   return Array.isArray(value) ? value.join('/') : value;
 });
+const { canManage, readOnly, accessUnavailable } = useApplicationManagementAccess(organizationId);
 const isOrganization = computed(() => organizationId.value !== undefined);
 const applicationsListRoute = computed<RouteLocationRaw>(() => organizationId.value === undefined
   ? { name: 'applications-personal' }
@@ -614,6 +616,9 @@ async function deleteApplicationSecretAsync(): Promise<void> {
 }
 
 async function saveSectionAsync(section: ConfigurationSection): Promise<void> {
+  if (!canManage.value) {
+    return;
+  }
   if (!sectionChanges[section].value || isSaving.value || isDeleting.value) {
     return;
   }
@@ -1706,9 +1711,9 @@ onBeforeUnmount(() => {
   >
     <header class="edit-application-header">
       <h1 id="edit-application-title" class="edit-application-title">
-        {{ t('app.applicationManagement.editTitle') }}
+        {{ t(canManage ? 'app.applicationManagement.editTitle' : 'app.applicationManagement.viewTitle') }}
       </h1>
-      <p v-if="application" class="edit-application-description">
+      <p v-if="application && canManage" class="edit-application-description">
         {{ t('app.applicationManagement.editDescription', { name: application.name }) }}
       </p>
     </header>
@@ -1760,6 +1765,12 @@ onBeforeUnmount(() => {
         </span>
       </section>
 
+      <p v-if="readOnly" role="status">
+        {{ t('app.applicationManagement.readOnly') }}
+      </p>
+      <p v-else-if="accessUnavailable" role="alert">
+        {{ t('app.applicationManagement.accessUnavailable') }}
+      </p>
       <div class="configuration-settings">
         <form
           class="settings-card redirect-uri-settings"
@@ -1790,7 +1801,7 @@ onBeforeUnmount(() => {
                 class="redirect-uri-input"
                 :class="{ 'has-error': redirectUrisError }"
                 :placeholder="redirectUrisPlaceholder"
-                :disabled="isSaving || isDeleting"
+                :disabled="!canManage || isSaving || isDeleting"
                 :aria-label="t('app.applicationManagement.redirectUriItemLabel', { number: index + 1 })"
                 :aria-invalid="redirectUrisError ? 'true' : undefined"
                 :aria-describedby="redirectUrisError ? 'redirect-uris-error' : 'redirect-uris-hint'"
@@ -1799,6 +1810,7 @@ onBeforeUnmount(() => {
                 @input="handleRedirectUriInput"
               />
               <button
+                v-if="canManage"
                 type="button"
                 class="app-button redirect-uri-remove"
                 :disabled="isSaving || isDeleting"
@@ -1810,6 +1822,7 @@ onBeforeUnmount(() => {
             </li>
           </ul>
           <button
+            v-if="canManage"
             type="button"
             class="app-button redirect-uri-add"
             :disabled="redirectUris.length >= 20 || isSaving || isDeleting"
@@ -1825,7 +1838,7 @@ onBeforeUnmount(() => {
             {{ redirectUrisHint }}
           </p>
 
-          <div class="configuration-actions">
+          <div v-if="canManage" class="configuration-actions">
             <p v-if="saveFeedback.redirectUris === 'error'" class="save-error" role="alert">
               {{ t('app.applicationManagement.errors.saveFailed') }}
             </p>
@@ -1868,7 +1881,7 @@ onBeforeUnmount(() => {
                   v-model="allowedScopes"
                   type="checkbox"
                   :value="scope"
-                  :disabled="scope === requiredScope || isSaving || isDeleting"
+                  :disabled="!canManage || scope === requiredScope || isSaving || isDeleting"
                   @change="handleScopeChange"
                 />
                 <span class="scope-name">{{ scope }}</span>
@@ -1876,7 +1889,7 @@ onBeforeUnmount(() => {
             </li>
           </ul>
 
-          <div class="configuration-actions">
+          <div v-if="canManage" class="configuration-actions">
             <p v-if="saveFeedback.allowedScopes === 'error'" class="save-error" role="alert">
               {{ t('app.applicationManagement.errors.saveFailed') }}
             </p>
@@ -1930,7 +1943,7 @@ onBeforeUnmount(() => {
                   type="radio"
                   name="group-claim-format"
                   :value="format"
-                  :disabled="isSaving || isDeleting"
+                  :disabled="!canManage || isSaving || isDeleting"
                   @change="handleGroupClaimMappingInput"
                 />
                 <span>{{ t(`app.applicationManagement.groupClaims.formats.${format}`) }}</span>
@@ -1953,7 +1966,7 @@ onBeforeUnmount(() => {
                 class="group-claim-selector-input"
                 :class="{ 'has-error': groupClaimMappingError }"
                 :placeholder="t('app.applicationManagement.groupClaims.selectorPlaceholder')"
-                :disabled="isSaving || isDeleting"
+                :disabled="!canManage || isSaving || isDeleting"
                 :aria-label="t('app.applicationManagement.groupClaims.selectorItemLabel', {
                   number: index + 1,
                 })"
@@ -1962,6 +1975,7 @@ onBeforeUnmount(() => {
                 @input="handleGroupClaimMappingInput"
               />
               <button
+                v-if="canManage"
                 type="button"
                 class="app-button group-claim-selector-remove"
                 :disabled="isSaving || isDeleting"
@@ -1975,6 +1989,7 @@ onBeforeUnmount(() => {
             </li>
           </ul>
           <button
+            v-if="canManage"
             type="button"
             class="app-button group-claim-selector-add"
             :disabled="groupClaimSelectors.length >= 100 || isSaving || isDeleting"
@@ -1995,7 +2010,7 @@ onBeforeUnmount(() => {
             <span>{{ t('app.applicationManagement.groupClaims.allGroupsHint') }}</span>
           </div>
 
-          <div class="configuration-actions">
+          <div v-if="canManage" class="configuration-actions">
             <p v-if="saveFeedback.groupClaimMapping === 'error'" class="save-error" role="alert">
               {{ t('app.applicationManagement.errors.saveFailed') }}
             </p>
@@ -2023,6 +2038,7 @@ onBeforeUnmount(() => {
       <ApplicationRolesPanel
         :client-id="clientId"
         :organization-id="organizationId"
+        :can-manage="canManage"
         :roles-scope-enabled="isRolesScopeActive"
       />
 
@@ -2041,6 +2057,7 @@ onBeforeUnmount(() => {
             </p>
           </div>
           <button
+            v-if="canManage"
             type="button"
             class="app-button secret-create-button"
             :disabled="isCreatingSecret || applicationSecrets.length >= 10 || isDeleting"
@@ -2080,6 +2097,7 @@ onBeforeUnmount(() => {
               </span>
             </div>
             <button
+              v-if="canManage"
               type="button"
               class="app-button secret-delete-button"
               :disabled="isDeletingSecret || isDeleting"
@@ -2112,7 +2130,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section class="danger-zone" aria-labelledby="danger-zone-title">
+      <section v-if="canManage" class="danger-zone" aria-labelledby="danger-zone-title">
         <div class="danger-zone-content">
           <div>
             <h2 id="danger-zone-title" class="danger-zone-title">
@@ -2136,7 +2154,7 @@ onBeforeUnmount(() => {
     </template>
 
     <Dialog
-      :is-open="isDeleteDialogOpen"
+      :is-open="canManage && isDeleteDialogOpen"
       :title="t('app.applicationManagement.deleteDialogTitle')"
       :close-on-backdrop="!isDeleting"
       :close-on-escape="!isDeleting"
@@ -2183,7 +2201,7 @@ onBeforeUnmount(() => {
     </Dialog>
 
     <Dialog
-      :is-open="isCreatedSecretDialogOpen"
+      :is-open="canManage && isCreatedSecretDialogOpen"
       :title="t('app.applicationManagement.secrets.createdDialogTitle')"
       @update:is-open="updateCreatedSecretDialogOpen"
     >
@@ -2224,7 +2242,7 @@ onBeforeUnmount(() => {
     </Dialog>
 
     <Dialog
-      :is-open="isDeleteSecretDialogOpen"
+      :is-open="canManage && isDeleteSecretDialogOpen"
       :title="t('app.applicationManagement.secrets.deleteDialogTitle')"
       :close-on-backdrop="!isDeletingSecret"
       :close-on-escape="!isDeletingSecret"

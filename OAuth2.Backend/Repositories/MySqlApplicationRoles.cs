@@ -2,6 +2,7 @@ using Dapper;
 using Microsoft.Extensions.Options;
 using MySql.Data.MySqlClient;
 using OAuth2.Data;
+using OAuth2.DataTransfer;
 using OAuth2.Options;
 
 namespace OAuth2.Repositories;
@@ -11,14 +12,14 @@ internal sealed class MySqlApplicationRoles(IOptions<MySqlOptions> mysqlOptions)
 {
     public async Task<IReadOnlyList<(OAuthApplicationRole Role, long MemberCount)>?> GetRolesAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
+        var ownerId = await MySqlApplicationAccess.ResolveOwnerAsync(connection, null, actor, cancellationToken);
         if (!await ApplicationExistsAsync(
                 connection,
                 null,
@@ -55,19 +56,19 @@ internal sealed class MySqlApplicationRoles(IOptions<MySqlOptions> mysqlOptions)
 
     public async Task<(ApplicationRoleMutationStatus Status, OAuthApplicationRole? Role)> AddRoleAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         string roleId,
         string name,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(roleId);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var ownerId = await MySqlApplicationAccess.ResolveOwnerAsync(connection, transaction, actor, cancellationToken);
         if (!await ApplicationExistsAsync(
                 connection,
                 transaction,
@@ -124,17 +125,17 @@ internal sealed class MySqlApplicationRoles(IOptions<MySqlOptions> mysqlOptions)
 
     public async Task<ApplicationRoleMutationStatus> DeleteRoleAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         string roleId,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(roleId);
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var ownerId = await MySqlApplicationAccess.ResolveOwnerAsync(connection, transaction, actor, cancellationToken);
         if (!await ApplicationExistsAsync(
                 connection,
                 transaction,
@@ -163,20 +164,20 @@ internal sealed class MySqlApplicationRoles(IOptions<MySqlOptions> mysqlOptions)
 
     public async Task<(IReadOnlyList<OAuthApplicationRoleMember> Items, long TotalCount)?> GetMembersAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         string roleId,
         int page,
         int pageSize,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(roleId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(page);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
+        var ownerId = await MySqlApplicationAccess.ResolveOwnerAsync(connection, null, actor, cancellationToken);
         if (!await RoleExistsAsync(
                 connection,
                 null,
@@ -224,19 +225,19 @@ internal sealed class MySqlApplicationRoles(IOptions<MySqlOptions> mysqlOptions)
 
     public async Task<ApplicationRoleMutationStatus> AddMemberAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         string roleId,
         string accountIdentifier,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(roleId);
         ArgumentException.ThrowIfNullOrWhiteSpace(accountIdentifier);
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var ownerId = await MySqlApplicationAccess.ResolveOwnerAsync(connection, transaction, actor, cancellationToken);
         if (!await ApplicationExistsAsync(
                 connection,
                 transaction,
@@ -304,19 +305,19 @@ internal sealed class MySqlApplicationRoles(IOptions<MySqlOptions> mysqlOptions)
 
     public async Task<ApplicationRoleMutationStatus> DeleteMemberAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         string roleId,
         string accountId,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(roleId);
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var ownerId = await MySqlApplicationAccess.ResolveOwnerAsync(connection, transaction, actor, cancellationToken);
         if (!await ApplicationExistsAsync(
                 connection,
                 transaction,
@@ -394,7 +395,7 @@ internal sealed class MySqlApplicationRoles(IOptions<MySqlOptions> mysqlOptions)
             SELECT `id`
             FROM `client`
             WHERE `id` = @clientId
-                AND `owner_id` = @ownerId
+                AND `owner_id` = BINARY @ownerId
                 AND `removed_at` IS NULL
             """ + (lockForUpdate ? " FOR UPDATE" : string.Empty);
         var command = new CommandDefinition(
@@ -418,7 +419,7 @@ internal sealed class MySqlApplicationRoles(IOptions<MySqlOptions> mysqlOptions)
             FROM `client_role` `role`
             INNER JOIN `client`
                 ON `client`.`id` = `role`.`client_id`
-                AND `client`.`owner_id` = @ownerId
+                AND `client`.`owner_id` = BINARY @ownerId
                 AND `client`.`removed_at` IS NULL
             WHERE `role`.`client_id` = @clientId AND `role`.`id` = @roleId
             """;

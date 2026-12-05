@@ -1,4 +1,5 @@
 using OAuth2.Data;
+using OAuth2.DataTransfer;
 
 namespace OAuth2.Repositories;
 
@@ -6,14 +7,14 @@ public interface IApplications
 {
     Task<OAuthApplication?> AddApplicationAsync(
         string id,
-        string ownerId,
+        ApplicationActor actor,
         string name,
         string applicationType,
         CancellationToken cancellationToken = default);
 
     Task<bool> DeleteApplicationAsync(
         string id,
-        string ownerId,
+        ApplicationActor actor,
         CancellationToken cancellationToken = default);
 
     Task<OAuthApplicationConfiguration?> GetApplicationAsync(
@@ -22,16 +23,16 @@ public interface IApplications
 
     Task<OAuthApplicationConfiguration?> GetOwnedApplicationAsync(
         string id,
-        string ownerId,
+        ApplicationActor actor,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<OAuthApplication>> GetOwnedApplicationsAsync(
-        string ownerId,
+        ApplicationActor actor,
         CancellationToken cancellationToken = default);
 
     Task<bool> UpdateApplicationAsync(
         string id,
-        string ownerId,
+        ApplicationActor actor,
         IReadOnlyCollection<string> redirectUris,
         IReadOnlyCollection<string> allowedScopes,
         GroupClaimMapping? groupClaimMapping,

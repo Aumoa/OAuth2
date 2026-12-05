@@ -131,11 +131,11 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
     }
 
     public Task<BackendResponse> CreateApplicationAsync(
-        string ownerId,
+        ApplicationActor actor,
         CreateApplicationForm form,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(form);
 
         if (!form.Verify(out _))
@@ -145,61 +145,61 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
 
         return SendAsync(
             HttpMethod.Post,
-            $"/api/v1/applications?ownerId={Uri.EscapeDataString(ownerId)}",
+            $"/api/v1/applications?{ApplicationActorQuery(actor)}",
             form,
             null,
             cancellationToken);
     }
 
     public Task<BackendResponse> CreateApplicationSecretAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
 
         return SendAsync(
             HttpMethod.Post,
-            ApplicationSecretsUri(ownerId, clientId),
+            ApplicationSecretsUri(actor, clientId),
             new { },
             null,
             cancellationToken);
     }
 
     public Task<BackendResponse> CreateApplicationRoleAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         CreateApplicationRoleForm form,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
         ArgumentNullException.ThrowIfNull(form);
 
         return SendAsync(
             HttpMethod.Post,
-            ApplicationRolesUri(ownerId, clientId),
+            ApplicationRolesUri(actor, clientId),
             form,
             null,
             cancellationToken);
     }
 
     public Task<BackendResponse> AddApplicationRoleMemberAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         string roleId,
         AddApplicationRoleMemberForm form,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
         ArgumentException.ThrowIfNullOrWhiteSpace(roleId);
         ArgumentNullException.ThrowIfNull(form);
 
         return SendAsync(
             HttpMethod.Post,
-            ApplicationRoleMembersUri(ownerId, clientId, roleId),
+            ApplicationRoleMembersUri(actor, clientId, roleId),
             form,
             null,
             cancellationToken);
@@ -283,65 +283,65 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
     }
 
     public async Task<BackendResponse> DeleteApplicationAsync(
-        string ownerId,
+        ApplicationActor actor,
         string id,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         using var response = await http.DeleteAsync(
-            ApplicationUri(ownerId, id),
+            ApplicationUri(actor, id),
             cancellationToken);
         return await ToBackendResponseAsync(response, cancellationToken);
     }
 
     public async Task<BackendResponse> DeleteApplicationSecretAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         long secretId,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(secretId);
 
         using var response = await http.DeleteAsync(
-            ApplicationSecretUri(ownerId, clientId, secretId),
+            ApplicationSecretUri(actor, clientId, secretId),
             cancellationToken);
         return await ToBackendResponseAsync(response, cancellationToken);
     }
 
     public async Task<BackendResponse> DeleteApplicationRoleAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         string roleId,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
         ArgumentException.ThrowIfNullOrWhiteSpace(roleId);
 
         using var response = await http.DeleteAsync(
-            ApplicationRoleUri(ownerId, clientId, roleId),
+            ApplicationRoleUri(actor, clientId, roleId),
             cancellationToken);
         return await ToBackendResponseAsync(response, cancellationToken);
     }
 
     public async Task<BackendResponse> DeleteApplicationRoleMemberAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         string roleId,
         string accountId,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
         ArgumentException.ThrowIfNullOrWhiteSpace(roleId);
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
 
         using var response = await http.DeleteAsync(
-            ApplicationRoleMemberUri(ownerId, clientId, roleId, accountId),
+            ApplicationRoleMemberUri(actor, clientId, roleId, accountId),
             cancellationToken);
         return await ToBackendResponseAsync(response, cancellationToken);
     }
@@ -403,75 +403,75 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
     }
 
     public async Task<BackendResponse> GetOwnedApplicationAsync(
-        string ownerId,
+        ApplicationActor actor,
         string id,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         using var response = await http.GetAsync(
-            ApplicationUri(ownerId, id),
+            ApplicationUri(actor, id),
             cancellationToken);
         return await ToBackendResponseAsync(response, cancellationToken);
     }
 
     public async Task<BackendResponse> GetOwnedApplicationsAsync(
-        string ownerId,
+        ApplicationActor actor,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
 
         using var response = await http.GetAsync(
-            $"/api/v1/applications?ownerId={Uri.EscapeDataString(ownerId)}",
+            $"/api/v1/applications?{ApplicationActorQuery(actor)}",
             cancellationToken);
         return await ToBackendResponseAsync(response, cancellationToken);
     }
 
     public async Task<BackendResponse> GetApplicationSecretsAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
 
         using var response = await http.GetAsync(
-            ApplicationSecretsUri(ownerId, clientId),
+            ApplicationSecretsUri(actor, clientId),
             cancellationToken);
         return await ToBackendResponseAsync(response, cancellationToken);
     }
 
     public async Task<BackendResponse> GetApplicationRolesAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
 
         using var response = await http.GetAsync(
-            ApplicationRolesUri(ownerId, clientId),
+            ApplicationRolesUri(actor, clientId),
             cancellationToken);
         return await ToBackendResponseAsync(response, cancellationToken);
     }
 
     public async Task<BackendResponse> GetApplicationRoleMembersAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         string roleId,
         int page,
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
         ArgumentException.ThrowIfNullOrWhiteSpace(roleId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(page);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
 
         using var response = await http.GetAsync(
-            ApplicationRoleMembersUri(ownerId, clientId, roleId)
+            ApplicationRoleMembersUri(actor, clientId, roleId)
                 + $"&page={page}&pageSize={pageSize}",
             cancellationToken);
         return await ToBackendResponseAsync(response, cancellationToken);
@@ -592,12 +592,12 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
     }
 
     public Task<BackendResponse> UpdateApplicationAsync(
-        string ownerId,
+        ApplicationActor actor,
         string id,
         UpdateApplicationForm form,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(form);
 
@@ -608,7 +608,7 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
 
         return SendAsync(
             HttpMethod.Put,
-            ApplicationUri(ownerId, id),
+            ApplicationUri(actor, id),
             form,
             null,
             cancellationToken);
@@ -861,33 +861,41 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
         return await ToBackendResponseAsync<TResponse>(response, cancellationToken);
     }
 
-    private static string ApplicationUri(string ownerId, string id) =>
-        $"/api/v1/applications/{Uri.EscapeDataString(id)}?ownerId={Uri.EscapeDataString(ownerId)}";
+    private static string ApplicationActorQuery(ApplicationActor actor)
+    {
+        var query = $"actorAccountId={Uri.EscapeDataString(actor.ActorAccountId)}";
+        return actor.OrganizationId is null
+            ? query
+            : $"{query}&organizationId={Uri.EscapeDataString(actor.OrganizationId)}";
+    }
 
-    private static string ApplicationSecretsUri(string ownerId, string clientId) =>
-        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/secrets?ownerId={Uri.EscapeDataString(ownerId)}";
+    private static string ApplicationUri(ApplicationActor actor, string id) =>
+        $"/api/v1/applications/{Uri.EscapeDataString(id)}?{ApplicationActorQuery(actor)}";
 
-    private static string ApplicationSecretUri(string ownerId, string clientId, long secretId) =>
-        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/secrets/{secretId}?ownerId={Uri.EscapeDataString(ownerId)}";
+    private static string ApplicationSecretsUri(ApplicationActor actor, string clientId) =>
+        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/secrets?{ApplicationActorQuery(actor)}";
 
-    private static string ApplicationRolesUri(string ownerId, string clientId) =>
-        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/roles?ownerId={Uri.EscapeDataString(ownerId)}";
+    private static string ApplicationSecretUri(ApplicationActor actor, string clientId, long secretId) =>
+        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/secrets/{secretId}?{ApplicationActorQuery(actor)}";
 
-    private static string ApplicationRoleUri(string ownerId, string clientId, string roleId) =>
-        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/roles/{Uri.EscapeDataString(roleId)}?ownerId={Uri.EscapeDataString(ownerId)}";
+    private static string ApplicationRolesUri(ApplicationActor actor, string clientId) =>
+        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/roles?{ApplicationActorQuery(actor)}";
+
+    private static string ApplicationRoleUri(ApplicationActor actor, string clientId, string roleId) =>
+        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/roles/{Uri.EscapeDataString(roleId)}?{ApplicationActorQuery(actor)}";
 
     private static string ApplicationRoleMembersUri(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         string roleId) =>
-        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/roles/{Uri.EscapeDataString(roleId)}/members?ownerId={Uri.EscapeDataString(ownerId)}";
+        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/roles/{Uri.EscapeDataString(roleId)}/members?{ApplicationActorQuery(actor)}";
 
     private static string ApplicationRoleMemberUri(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         string roleId,
         string accountId) =>
-        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/roles/{Uri.EscapeDataString(roleId)}/members/{Uri.EscapeDataString(accountId)}?ownerId={Uri.EscapeDataString(ownerId)}";
+        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/roles/{Uri.EscapeDataString(roleId)}/members/{Uri.EscapeDataString(accountId)}?{ApplicationActorQuery(actor)}";
 
     private static string OrganizationMembersUri(string actorAccountId, string organizationId) =>
         $"/api/v1/organizations/{Uri.EscapeDataString(organizationId)}/members?accountId={Uri.EscapeDataString(actorAccountId)}";

@@ -14,6 +14,7 @@ const props = defineProps<{
   clientId: string;
   organizationId?: string;
   rolesScopeEnabled: boolean;
+  canManage: boolean;
 }>();
 
 const pageSize = 20;
@@ -650,6 +651,7 @@ input:disabled {
         </p>
       </div>
       <button
+        v-if="canManage"
         type="button"
         class="app-button create-button"
         :disabled="isLoading || roles.length >= 100"
@@ -690,6 +692,7 @@ input:disabled {
           </span>
         </button>
         <button
+          v-if="canManage"
           type="button"
           class="app-button role-delete"
           :disabled="isDeleting"
@@ -708,7 +711,7 @@ input:disabled {
       <p class="members-description">
         {{ t('app.applicationManagement.roles.membersDescription') }}
       </p>
-      <form class="member-form" @submit.prevent="addMemberAsync">
+      <form v-if="canManage" class="member-form" @submit.prevent="addMemberAsync">
         <input
           v-model="memberIdentifier"
           class="member-input"
@@ -744,6 +747,7 @@ input:disabled {
             }) }}
           </span>
           <button
+            v-if="canManage"
             type="button"
             class="app-button member-remove"
             :disabled="removingAccountId !== null"
@@ -779,7 +783,7 @@ input:disabled {
     </section>
 
     <Dialog
-      :is-open="isCreateDialogOpen"
+      :is-open="canManage && isCreateDialogOpen"
       :title="t('app.applicationManagement.roles.createTitle')"
       size="small"
       :close-on-backdrop="!isCreating"
@@ -827,7 +831,7 @@ input:disabled {
     </Dialog>
 
     <Dialog
-      :is-open="isDeleteDialogOpen"
+      :is-open="canManage && isDeleteDialogOpen"
       :title="t('app.applicationManagement.roles.deleteTitle')"
       size="small"
       :close-on-backdrop="!isDeleting"

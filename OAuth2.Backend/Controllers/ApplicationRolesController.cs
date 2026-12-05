@@ -13,17 +13,17 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
     [HttpGet]
     public async Task<IActionResult> GetAsync(
         [FromRoute] string clientId,
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(ownerId))
+        if (string.IsNullOrWhiteSpace(clientId))
         {
             return BadRequest();
         }
 
         var roles = await applicationRoles.GetRolesAsync(
             clientId,
-            ownerId,
+            actor,
             cancellationToken);
         return roles is null
             ? NotFound()
@@ -33,11 +33,11 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
     [HttpPost]
     public async Task<IActionResult> CreateAsync(
         [FromRoute] string clientId,
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         [FromBody] CreateApplicationRoleForm form,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(ownerId))
+        if (string.IsNullOrWhiteSpace(clientId))
         {
             return BadRequest();
         }
@@ -49,7 +49,7 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
 
         var result = await applicationRoles.AddRoleAsync(
             clientId,
-            ownerId,
+            actor,
             form.Id.Trim(),
             form.Name.Trim(),
             cancellationToken);
@@ -71,19 +71,18 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
     public async Task<IActionResult> DeleteAsync(
         [FromRoute] string clientId,
         [FromRoute] string roleId,
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(clientId)
-            || string.IsNullOrWhiteSpace(roleId)
-            || string.IsNullOrWhiteSpace(ownerId))
+            || string.IsNullOrWhiteSpace(roleId))
         {
             return BadRequest();
         }
 
         return MutationResult(await applicationRoles.DeleteRoleAsync(
             clientId,
-            ownerId,
+            actor,
             roleId,
             cancellationToken));
     }
@@ -92,14 +91,13 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
     public async Task<IActionResult> GetMembersAsync(
         [FromRoute] string clientId,
         [FromRoute] string roleId,
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = ApplicationRoleMemberPage.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(clientId)
             || string.IsNullOrWhiteSpace(roleId)
-            || string.IsNullOrWhiteSpace(ownerId)
             || page <= 0
             || pageSize <= 0
             || pageSize > ApplicationRoleMemberPage.MaxPageSize)
@@ -109,7 +107,7 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
 
         var result = await applicationRoles.GetMembersAsync(
             clientId,
-            ownerId,
+            actor,
             roleId,
             page,
             pageSize,
@@ -132,13 +130,12 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
     public async Task<IActionResult> AddMemberAsync(
         [FromRoute] string clientId,
         [FromRoute] string roleId,
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         [FromBody] AddApplicationRoleMemberForm form,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(clientId)
-            || string.IsNullOrWhiteSpace(roleId)
-            || string.IsNullOrWhiteSpace(ownerId))
+            || string.IsNullOrWhiteSpace(roleId))
         {
             return BadRequest();
         }
@@ -150,7 +147,7 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
 
         var status = await applicationRoles.AddMemberAsync(
             clientId,
-            ownerId,
+            actor,
             roleId,
             form.AccountId.Trim(),
             cancellationToken);
@@ -171,20 +168,19 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
         [FromRoute] string clientId,
         [FromRoute] string roleId,
         [FromRoute] string accountId,
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(clientId)
             || string.IsNullOrWhiteSpace(roleId)
-            || string.IsNullOrWhiteSpace(accountId)
-            || string.IsNullOrWhiteSpace(ownerId))
+            || string.IsNullOrWhiteSpace(accountId))
         {
             return BadRequest();
         }
 
         return MutationResult(await applicationRoles.DeleteMemberAsync(
             clientId,
-            ownerId,
+            actor,
             roleId,
             accountId,
             cancellationToken));

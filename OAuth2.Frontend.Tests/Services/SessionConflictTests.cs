@@ -79,10 +79,4 @@ public sealed class SessionConflictTests
         Assert.DoesNotContain(context.Response.Headers.SetCookie, cookie =>
             cookie!.StartsWith("__Host-oauth2_session=", StringComparison.Ordinal));
     }
-
-    public class StubProxy : DispatchProxy
-    {
-        public Func<MethodInfo, object?[]?, object?> Handler { get; set; } = null!;
-        protected override object? Invoke(MethodInfo? method, object?[]? args) => Handler(method!, args);
-    }
 }

@@ -27,6 +27,9 @@ public static class OrganizationRoles
     public static bool CanManageGroups(string? role) =>
         role is Owner or Admin;
 
+    public static bool CanManageApplications(string? role) =>
+        role is Owner or Admin;
+
     public static bool CanAssign(string? actorRole, string? role) =>
         IsAssignable(role) && Rank(actorRole) >= Rank(role);
 

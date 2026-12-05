@@ -1,4 +1,5 @@
 using OAuth2.Data;
+using OAuth2.DataTransfer;
 
 namespace OAuth2.Repositories;
 
@@ -8,25 +9,25 @@ public interface IApplicationRoles
 
     Task<IReadOnlyList<(OAuthApplicationRole Role, long MemberCount)>?> GetRolesAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         CancellationToken cancellationToken = default);
 
     Task<(ApplicationRoleMutationStatus Status, OAuthApplicationRole? Role)> AddRoleAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         string roleId,
         string name,
         CancellationToken cancellationToken = default);
 
     Task<ApplicationRoleMutationStatus> DeleteRoleAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         string roleId,
         CancellationToken cancellationToken = default);
 
     Task<(IReadOnlyList<OAuthApplicationRoleMember> Items, long TotalCount)?> GetMembersAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         string roleId,
         int page,
         int pageSize,
@@ -34,14 +35,14 @@ public interface IApplicationRoles
 
     Task<ApplicationRoleMutationStatus> AddMemberAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         string roleId,
         string accountIdentifier,
         CancellationToken cancellationToken = default);
 
     Task<ApplicationRoleMutationStatus> DeleteMemberAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         string roleId,
         string accountId,
         CancellationToken cancellationToken = default);

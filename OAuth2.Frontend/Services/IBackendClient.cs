@@ -32,23 +32,23 @@ public interface IBackendClient
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> CreateApplicationAsync(
-        string ownerId,
+        ApplicationActor actor,
         CreateApplicationForm form,
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> CreateApplicationSecretAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> CreateApplicationRoleAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         CreateApplicationRoleForm form,
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> AddApplicationRoleMemberAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         string roleId,
         AddApplicationRoleMemberForm form,
@@ -79,24 +79,24 @@ public interface IBackendClient
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> DeleteApplicationAsync(
-        string ownerId,
+        ApplicationActor actor,
         string id,
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> DeleteApplicationSecretAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         long secretId,
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> DeleteApplicationRoleAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         string roleId,
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> DeleteApplicationRoleMemberAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         string roleId,
         string accountId,
@@ -122,26 +122,26 @@ public interface IBackendClient
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> GetOwnedApplicationAsync(
-        string ownerId,
+        ApplicationActor actor,
         string id,
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> GetOwnedApplicationsAsync(
-        string ownerId,
+        ApplicationActor actor,
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> GetApplicationSecretsAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> GetApplicationRolesAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> GetApplicationRoleMembersAsync(
-        string ownerId,
+        ApplicationActor actor,
         string clientId,
         string roleId,
         int page,
@@ -190,7 +190,7 @@ public interface IBackendClient
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> UpdateApplicationAsync(
-        string ownerId,
+        ApplicationActor actor,
         string id,
         UpdateApplicationForm form,
         CancellationToken cancellationToken = default);

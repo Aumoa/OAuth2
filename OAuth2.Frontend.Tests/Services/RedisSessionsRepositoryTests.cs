@@ -111,8 +111,8 @@ public sealed class RedisSessionsRepositoryTests : IAsyncLifetime
     public async Task BrowserSignIn_ReplacesCookieAndAllowsRestartWithoutInvalidatingWinner()
     {
         var first = await CreateAsync("alice", "alice-token");
-        var backend = System.Reflection.DispatchProxy.Create<IBackendClient, SessionConflictTests.StubProxy>();
-        ((SessionConflictTests.StubProxy)(object)backend).Handler = (method, args) =>
+        var backend = System.Reflection.DispatchProxy.Create<IBackendClient, StubProxy>();
+        ((StubProxy)(object)backend).Handler = (method, args) =>
             throw new InvalidOperationException("No token revocation is expected when adding another account.");
         var context = new DefaultHttpContext();
         context.Request.Headers.Cookie = $"__Host-oauth2_session={first.Id}";

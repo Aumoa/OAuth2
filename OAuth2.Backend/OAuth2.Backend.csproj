@@ -19,6 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="..\OAuth2.Abstractions\OAuth2.Abstractions.csproj" />
     <ProjectReference Include="..\SQLMigration\SQLMigration.csproj" />
+    <InternalsVisibleTo Include="OAuth2.Backend.Tests" />
   </ItemGroup>
 
 </Project>

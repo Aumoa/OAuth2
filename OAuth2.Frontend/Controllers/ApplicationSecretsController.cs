@@ -22,7 +22,7 @@ public sealed class ApplicationSecretsController(
     {
         if (!BrowserActionRequest.IsValid(Request))
         {
-            return Forbid();
+            return StatusCode(StatusCodes.Status403Forbidden);
         }
 
         if (string.IsNullOrWhiteSpace(clientId))
@@ -30,14 +30,14 @@ public sealed class ApplicationSecretsController(
             return BadRequest();
         }
 
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
         var response = await Backend.CreateApplicationSecretAsync(
-            owner.OwnerId!,
+            actor,
             clientId,
             cancellationToken);
         return FromBackend(response);
@@ -54,14 +54,14 @@ public sealed class ApplicationSecretsController(
             return BadRequest();
         }
 
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
         var response = await Backend.GetApplicationSecretsAsync(
-            owner.OwnerId!,
+            actor,
             clientId,
             cancellationToken);
         return FromBackend(response);
@@ -76,7 +76,7 @@ public sealed class ApplicationSecretsController(
     {
         if (!BrowserActionRequest.IsValid(Request))
         {
-            return Forbid();
+            return StatusCode(StatusCodes.Status403Forbidden);
         }
 
         if (string.IsNullOrWhiteSpace(clientId) || secretId <= 0)
@@ -84,14 +84,14 @@ public sealed class ApplicationSecretsController(
             return BadRequest();
         }
 
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
         var response = await Backend.DeleteApplicationSecretAsync(
-            owner.OwnerId!,
+            actor,
             clientId,
             secretId,
             cancellationToken);

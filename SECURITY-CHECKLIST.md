@@ -46,6 +46,22 @@
 | D6 | 배포 체인의 구성 요소가 보안 업데이트를 받는가? | 잠금 파일, .NET 전이 패키지, 운영 이미지 digest의 OS·네이티브 구성, 공개 Ingress 컨트롤러의 지원 수명을 확인한다. 권고별 배포 버전·기능 도달성·업데이트 기한을 기록하고 수정 후 같은 명령으로 재조회한다. |
 | D7 | 인증 기반 전체를 복구할 수 있는가? | 격리된 환경에서 DB·서명 키 복원과 Redis 세션 유실 시 동작을 확인한다. 사고 시 계정·시크릿·키·토큰 폐기 순서, 연결 서비스 연락처, 복구 목표 시간과 실제 소요 시간을 기록한다. |
 
+## B4 재점검 · 2026-12-06
+
+**개발본 충족 · 운영 배포 후 확인 대기.** 브라우저 요청은 BFF의 로그인 세션에서 작업자를 결정하고, Backend는 조직 앱을 변경하는 트랜잭션 안에서 현재 멤버십을 잠그고 역할을 확인한다. 앱 쓰기에는 생성·삭제, 리디렉션 URI·scope·그룹 매핑 저장, 시크릿 발급·폐기, 앱 역할 생성·삭제와 멤버 배정·해제가 포함된다. 시크릿 조회는 접두사 등 메타데이터만 반환한다. [권한 판정](OAuth2.Backend/Repositories/MySqlApplicationAccess.cs)
+
+| 작업자 | 조직 앱 조회 | 조직 앱 변경 |
+|---|---|---|
+| owner / admin | 허용 | 두 역할 각각 허용 |
+| member | 앱·시크릿 목록·역할·배정 멤버 조회 허용 | HTTP 403, 기존 설정과 배정 유지 |
+| 비회원 / 조직에서 제거된 사용자 | HTTP 403 | HTTP 403 |
+| admin에서 member로 강등 | 계속 허용 | 강등 직후 다음 요청부터 HTTP 403 |
+| 미로그인 | 세션 필요 | BFF에서 HTTP 401 |
+
+일회용 MySQL·Redis를 사용한 .NET 테스트 226개 통과, 실패·건너뜀 0개. Backend HTTP 테스트에서 역할별 상태 코드와 거절 후 저장값을 확인했다. BFF 테스트에서는 세션 계정과 역할을 배정받는 대상 계정이 구분되는지 확인했다. Edge에서 합성 역할 데이터를 사용해 편집 화면과 생성 페이지도 대조했다. [Backend 권한 테스트](OAuth2.Backend.Tests/Repositories/OrganizationApplicationAccessTests.cs) · [BFF 세션 테스트](OAuth2.Frontend.Tests/Services/ApplicationManagementProxyTests.cs)
+
+배포 시에는 Frontend·Backend를 같은 릴리스로 전환한다. 두 서비스 사이의 앱 관리 요청 형식이 바뀌어 구버전과 신버전이 섞이면 해당 요청이 거절될 수 있다. 운영 검증에는 테스트 조직의 역할별 조회·변경 결과와 이미지 digest를 기록한다. 내부 서비스 호출자 인증과 네트워크 격리는 D1에서 별도로 추적한다.
+
 ## 이 저장소에서 다시 실행하기
 
 - **기능 회귀** — 루트에서 `dotnet test OAuth2.slnx`. 일회용 MySQL 포트를 `OAUTH2_TEST_MYSQL_PORT`, 일회용 Redis 연결 문자열을 `OAUTH2_TEST_REDIS`에 지정한다. 실행 후 통과·실패·건너뜀 수를 모두 기록한다. [MySQL 테스트 조건](OAuth2.Backend.Tests/Repositories/MySqlFactAttribute.cs) · [Redis 테스트 조건](OAuth2.Frontend.Tests/Services/RedisFactAttribute.cs)

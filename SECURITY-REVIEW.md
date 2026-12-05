@@ -15,6 +15,8 @@
 
 ### 1. 높음 · 일반 조직 멤버에게도 조직 앱 쓰기 권한이 있다
 
+**후속 상태** — 아래는 최초 검토 당시의 발견이다. 개발본에서 역할 검사를 수정하고 격리 환경에서 B4를 재검증했다. [역할별 결과와 운영 확인 범위](SECURITY-CHECKLIST.md#b4-재점검--2026-12-06)
+
 Frontend의 `ResolveOwnerAsync`는 조직 멤버십을 확인한 뒤 역할을 검사하지 않고 조직 소유자 ID를 반환한다. 앱 설정, 시크릿, 앱 역할을 변경하는 경로가 이 결과를 공유한다. Backend의 소유자 대조에는 실제 작업자의 조직 역할이 전달되지 않는다. 따라서 일반 멤버도 조직 앱의 로그인 반환 주소를 변경하거나 앱 역할을 부여할 수 있다. 해당 역할을 인가에 사용하는 연결 서비스라면 그 서비스의 권한에도 영향을 준다. 개인 소유 앱과 비회원의 권한은 별개다. [소유자 판정](OAuth2.Frontend/Controllers/OwnedApplicationsControllerBase.cs) · [멤버십 조회](OAuth2.Backend/Repositories/MySqlOrganizations.cs) · [앱 역할 변경](OAuth2.Frontend/Controllers/ApplicationRolesController.cs)
 
 **완료 기준** — 조회·관리 권한표를 명시하고 변경 시 실제 작업자와 현재 역할을 서버에서 검증한다. 개인 소유자, 조직 owner/admin/member, 비회원, 권한이 방금 회수된 사용자를 포함한 테스트로 리디렉션·시크릿·역할·삭제 각각의 허용과 거절을 확인한다.

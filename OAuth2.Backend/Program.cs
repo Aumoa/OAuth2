@@ -14,7 +14,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 Configure(builder.Services, builder.Configuration);
-builder.Services.AddControllers();
+builder.Services.AddControllers(options => options.Filters.Add<OAuth2.Controllers.ApplicationAccessDeniedFilter>());
 
 var app = builder.Build();
 

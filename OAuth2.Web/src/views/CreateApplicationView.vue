@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useApplicationManagementAccess } from '../api/useApplicationManagementAccess.ts';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 import { Applications, type OAuthApplicationType } from '../api/applications.ts';
@@ -25,6 +26,7 @@ const organizationId = computed(() => {
 
   return Array.isArray(value) ? value.join('/') : value;
 });
+const { canManage, readOnly, accessUnavailable } = useApplicationManagementAccess(organizationId);
 const isOrganization = computed(() => organizationId.value !== undefined);
 const createDescription = computed(() => isOrganization.value
   ? t('app.applicationManagement.organizationCreateDescription', {
@@ -40,7 +42,7 @@ const applicationsListRoute = computed<RouteLocationRaw>(() => organizationId.va
 let isMounted = true;
 
 async function createApplicationAsync(): Promise<void> {
-  if (isCreating.value) {
+  if (!canManage.value || isCreating.value) {
     return;
   }
 
@@ -303,7 +305,14 @@ onBeforeUnmount(() => {
       </p>
     </header>
 
+    <p v-if="readOnly" role="status">
+      {{ t('app.applicationManagement.readOnly') }}
+    </p>
+    <p v-else-if="accessUnavailable" role="alert">
+      {{ t('app.applicationManagement.accessUnavailable') }}
+    </p>
     <form
+      v-if="canManage"
       class="create-application-form"
       :aria-busy="isCreating"
       @submit.prevent="createApplicationAsync"

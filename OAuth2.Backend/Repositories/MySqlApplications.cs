@@ -2,6 +2,7 @@ using Dapper;
 using Microsoft.Extensions.Options;
 using MySql.Data.MySqlClient;
 using OAuth2.Data;
+using OAuth2.DataTransfer;
 using OAuth2.OpenId;
 using OAuth2.Options;
 
@@ -20,13 +21,12 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
 
     public async Task<OAuthApplication?> AddApplicationAsync(
         string id,
-        string ownerId,
+        ApplicationActor actor,
         string name,
         string applicationType,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (!OAuthApplicationTypes.IsSupported(applicationType))
         {
@@ -40,6 +40,7 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var ownerId = await MySqlApplicationAccess.ResolveOwnerAsync(connection, transaction, actor, cancellationToken);
 
         // Lock the owner to serialize creation with organization deletion.
         var isOrganization = ApplicationOwnerIds.IsReservedAccountId(ownerId);
@@ -117,17 +118,17 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
 
     public async Task<bool> DeleteApplicationAsync(
         string id,
-        string ownerId,
+        ApplicationActor actor,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var ownerId = await MySqlApplicationAccess.ResolveOwnerAsync(connection, transaction, actor, cancellationToken);
 
-        const string LOCK_QUERY = "SELECT `id` FROM `client` WHERE `id` = @id AND `owner_id` = @ownerId AND `removed_at` IS NULL FOR UPDATE";
+        const string LOCK_QUERY = "SELECT `id` FROM `client` WHERE `id` = @id AND `owner_id` = BINARY @ownerId AND `removed_at` IS NULL FOR UPDATE";
         var command = new CommandDefinition(
             LOCK_QUERY,
             new { id, ownerId },
@@ -165,7 +166,7 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
             await connection.ExecuteAsync(command);
         }
 
-        const string DELETE_QUERY = "DELETE FROM `client` WHERE `id` = @id AND `owner_id` = @ownerId";
+        const string DELETE_QUERY = "DELETE FROM `client` WHERE `id` = @id AND `owner_id` = BINARY @ownerId";
         command = new CommandDefinition(
             DELETE_QUERY,
             new { id, ownerId },
@@ -182,13 +183,13 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
 
     public async Task<OAuthApplicationConfiguration?> GetOwnedApplicationAsync(
         string id,
-        string ownerId,
+        ApplicationActor actor,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
 
-        return await GetApplicationAsync(id, ownerId, cancellationToken);
+        ArgumentNullException.ThrowIfNull(actor);
+        return await GetApplicationAsync(id, actor, cancellationToken);
     }
 
     public async Task<OAuthApplicationConfiguration?> GetApplicationAsync(
@@ -202,16 +203,16 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
 
     private async Task<OAuthApplicationConfiguration?> GetApplicationAsync(
         string id,
-        string? ownerId,
+        ApplicationActor? actor,
         CancellationToken cancellationToken)
     {
-
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
 
+        var ownerId = actor is null ? null : await MySqlApplicationAccess.ResolveOwnerAsync(connection, null, actor, cancellationToken);
         var applicationQuery = ownerId is null
             ? "SELECT `id`, `owner_id` AS `OwnerId`, `name`, `application_type` AS `ApplicationType`, `requires_secret` AS `RequiresSecret`, `created_at` AS `CreatedAt` FROM `client` WHERE `id` = @id AND `removed_at` IS NULL"
-            : "SELECT `id`, `owner_id` AS `OwnerId`, `name`, `application_type` AS `ApplicationType`, `requires_secret` AS `RequiresSecret`, `created_at` AS `CreatedAt` FROM `client` WHERE `id` = @id AND `owner_id` = @ownerId AND `removed_at` IS NULL";
+            : "SELECT `id`, `owner_id` AS `OwnerId`, `name`, `application_type` AS `ApplicationType`, `requires_secret` AS `RequiresSecret`, `created_at` AS `CreatedAt` FROM `client` WHERE `id` = @id AND `owner_id` = BINARY @ownerId AND `removed_at` IS NULL";
         var command = new CommandDefinition(
             applicationQuery,
             new { id, ownerId },
@@ -285,12 +286,11 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
     }
 
     public async Task<IReadOnlyList<OAuthApplication>> GetOwnedApplicationsAsync(
-        string ownerId,
+        ApplicationActor actor,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
-
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
+        var ownerId = await MySqlApplicationAccess.ResolveOwnerAsync(connection, null, actor, cancellationToken);
 
         const string QUERY = """
             SELECT
@@ -301,7 +301,7 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
                 `requires_secret` AS `RequiresSecret`,
                 `created_at` AS `CreatedAt`
             FROM `client`
-            WHERE `owner_id` = @ownerId
+            WHERE `owner_id` = BINARY @ownerId
                 AND `removed_at` IS NULL
             ORDER BY `created_at` DESC, `id`
             """;
@@ -315,14 +315,13 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
 
     public async Task<bool> UpdateApplicationAsync(
         string id,
-        string ownerId,
+        ApplicationActor actor,
         IReadOnlyCollection<string> redirectUris,
         IReadOnlyCollection<string> allowedScopes,
         GroupClaimMapping? groupClaimMapping,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
         ArgumentNullException.ThrowIfNull(redirectUris);
         ArgumentNullException.ThrowIfNull(allowedScopes);
         if (!allowedScopes.Contains(OidcScopePolicy.OpenIdScope, StringComparer.Ordinal))
@@ -358,8 +357,9 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var ownerId = await MySqlApplicationAccess.ResolveOwnerAsync(connection, transaction, actor, cancellationToken);
 
-        const string LOCK_QUERY = "SELECT `application_type` FROM `client` WHERE `id` = @id AND `owner_id` = @ownerId AND `removed_at` IS NULL FOR UPDATE";
+        const string LOCK_QUERY = "SELECT `application_type` FROM `client` WHERE `id` = @id AND `owner_id` = BINARY @ownerId AND `removed_at` IS NULL FOR UPDATE";
         var command = new CommandDefinition(
             LOCK_QUERY,
             new { id, ownerId },

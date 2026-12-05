@@ -23,7 +23,7 @@ public sealed class ApplicationsController(
     {
         if (!BrowserActionRequest.IsValid(Request))
         {
-            return Forbid();
+            return StatusCode(StatusCodes.Status403Forbidden);
         }
 
         if (!form.Verify(out var error))
@@ -31,13 +31,13 @@ public sealed class ApplicationsController(
             return BadRequest(error);
         }
 
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
-        var response = await Backend.CreateApplicationAsync(owner.OwnerId!, form, cancellationToken);
+        var response = await Backend.CreateApplicationAsync(actor, form, cancellationToken);
         return FromBackend(response);
     }
 
@@ -46,13 +46,13 @@ public sealed class ApplicationsController(
         [FromQuery] string? organizationId,
         CancellationToken cancellationToken)
     {
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
-        var response = await Backend.GetOwnedApplicationsAsync(owner.OwnerId!, cancellationToken);
+        var response = await Backend.GetOwnedApplicationsAsync(actor, cancellationToken);
         return FromBackend(response);
     }
 
@@ -67,13 +67,13 @@ public sealed class ApplicationsController(
             return BadRequest();
         }
 
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
-        var response = await Backend.GetOwnedApplicationAsync(owner.OwnerId!, id, cancellationToken);
+        var response = await Backend.GetOwnedApplicationAsync(actor, id, cancellationToken);
         return FromBackend(response);
     }
 
@@ -86,7 +86,7 @@ public sealed class ApplicationsController(
     {
         if (!BrowserActionRequest.IsValid(Request))
         {
-            return Forbid();
+            return StatusCode(StatusCodes.Status403Forbidden);
         }
 
         if (string.IsNullOrWhiteSpace(id))
@@ -99,14 +99,14 @@ public sealed class ApplicationsController(
             return BadRequest(error);
         }
 
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
         var response = await Backend.UpdateApplicationAsync(
-            owner.OwnerId!,
+            actor,
             id,
             form,
             cancellationToken);
@@ -121,7 +121,7 @@ public sealed class ApplicationsController(
     {
         if (!BrowserActionRequest.IsValid(Request))
         {
-            return Forbid();
+            return StatusCode(StatusCodes.Status403Forbidden);
         }
 
         if (string.IsNullOrWhiteSpace(id))
@@ -129,13 +129,13 @@ public sealed class ApplicationsController(
             return BadRequest();
         }
 
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
-        var response = await Backend.DeleteApplicationAsync(owner.OwnerId!, id, cancellationToken);
+        var response = await Backend.DeleteApplicationAsync(actor, id, cancellationToken);
         return FromBackend(response);
     }
 

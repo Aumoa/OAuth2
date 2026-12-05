@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { useApplicationManagementAccess } from '../api/useApplicationManagementAccess.ts';
 import { useI18n } from 'vue-i18n';
 import { useRoute, type RouteLocationRaw } from 'vue-router';
 import {
@@ -22,6 +23,7 @@ const organizationId = computed(() => {
 
   return Array.isArray(value) ? value.join('/') : value;
 });
+const { canManage } = useApplicationManagementAccess(organizationId);
 const isOrganization = computed(() => organizationId.value !== undefined);
 const pageTitle = computed(() => isOrganization.value
   ? t('app.applicationManagement.organizationApplicationsTitle', {
@@ -469,6 +471,7 @@ onBeforeUnmount(() => {
       </div>
 
       <RouterLink
+        v-if="canManage"
         class="app-button create-application-button"
         :to="createRoute"
       >
@@ -546,10 +549,10 @@ onBeforeUnmount(() => {
           <RouterLink
             class="app-button edit-application-button"
             :to="applicationEditRoute(application.id)"
-            :aria-label="t('app.applicationManagement.editApplicationLabel', { name: application.name })"
+            :aria-label="t(canManage ? 'app.applicationManagement.editApplicationLabel' : 'app.applicationManagement.openApplicationLabel', { name: application.name })"
           >
-            <span class="material-symbols-outlined" aria-hidden="true">edit</span>
-            <span class="edit-application-label">{{ t('app.applicationManagement.editAction') }}</span>
+            <span class="material-symbols-outlined" aria-hidden="true">{{ canManage ? 'edit' : 'visibility' }}</span>
+            <span class="edit-application-label">{{ t(canManage ? 'app.applicationManagement.editAction' : 'app.applicationManagement.viewAction') }}</span>
           </RouterLink>
         </article>
       </li>

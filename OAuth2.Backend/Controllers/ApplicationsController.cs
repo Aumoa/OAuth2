@@ -12,15 +12,10 @@ public sealed class ApplicationsController(IApplications applications) : Control
 {
     [HttpPost]
     public async Task<IActionResult> CreateAsync(
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         [FromBody] CreateApplicationForm form,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(ownerId))
-        {
-            return BadRequest("query.ownerId is missing");
-        }
-
         if (!form.Verify(out var error))
         {
             return BadRequest(error);
@@ -28,7 +23,7 @@ public sealed class ApplicationsController(IApplications applications) : Control
 
         var application = await applications.AddApplicationAsync(
             form.ClientId.Trim(),
-            ownerId,
+            actor,
             form.Name.Trim(),
             form.ApplicationType,
             cancellationToken);
@@ -37,23 +32,19 @@ public sealed class ApplicationsController(IApplications applications) : Control
             return Conflict();
         }
 
-        return Created(
-            $"/api/v1/applications?ownerId={Uri.EscapeDataString(ownerId)}",
+        return CreatedAtAction(
+            "GetOwnedApplication",
+            new { id = application.Id, actor.ActorAccountId, actor.OrganizationId },
             ToSummary(application));
     }
 
     [HttpGet]
     public async Task<IActionResult> GetOwnedApplicationsAsync(
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(ownerId))
-        {
-            return BadRequest();
-        }
-
         var ownedApplications = await applications.GetOwnedApplicationsAsync(
-            ownerId,
+            actor,
             cancellationToken);
         return Ok(ownedApplications
             .Select(ToSummary)
@@ -63,17 +54,17 @@ public sealed class ApplicationsController(IApplications applications) : Control
     [HttpGet("{**id}")]
     public async Task<IActionResult> GetOwnedApplicationAsync(
         [FromRoute] string id,
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(ownerId))
+        if (string.IsNullOrWhiteSpace(id))
         {
             return BadRequest();
         }
 
         var configuration = await applications.GetOwnedApplicationAsync(
             id,
-            ownerId,
+            actor,
             cancellationToken);
         return configuration is null ? NotFound() : Ok(ToDetails(configuration));
     }
@@ -81,11 +72,11 @@ public sealed class ApplicationsController(IApplications applications) : Control
     [HttpPut("{**id}")]
     public async Task<IActionResult> UpdateAsync(
         [FromRoute] string id,
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         [FromBody] UpdateApplicationForm form,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(ownerId))
+        if (string.IsNullOrWhiteSpace(id))
         {
             return BadRequest();
         }
@@ -97,7 +88,7 @@ public sealed class ApplicationsController(IApplications applications) : Control
 
         var configuration = await applications.GetOwnedApplicationAsync(
             id,
-            ownerId,
+            actor,
             cancellationToken);
         if (configuration is null)
         {
@@ -115,7 +106,7 @@ public sealed class ApplicationsController(IApplications applications) : Control
 
         var updated = await applications.UpdateApplicationAsync(
             id,
-            ownerId,
+            actor,
             form.RedirectUris.Select(static value => value.Trim()).ToArray(),
             form.AllowedScopes.Select(static value => value.Trim()).ToArray(),
             form.GroupClaimMapping,
@@ -126,15 +117,15 @@ public sealed class ApplicationsController(IApplications applications) : Control
     [HttpDelete("{**id}")]
     public async Task<IActionResult> DeleteAsync(
         [FromRoute] string id,
-        [FromQuery] string ownerId,
+        [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(ownerId))
+        if (string.IsNullOrWhiteSpace(id))
         {
             return BadRequest();
         }
 
-        return await applications.DeleteApplicationAsync(id, ownerId, cancellationToken)
+        return await applications.DeleteApplicationAsync(id, actor, cancellationToken)
             ? NoContent()
             : NotFound();
     }

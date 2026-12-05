@@ -26,14 +26,14 @@ public sealed class ApplicationRolesController(
             return BadRequest();
         }
 
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
         return FromBackend(await Backend.GetApplicationRolesAsync(
-            owner.OwnerId!,
+            actor,
             clientId,
             cancellationToken));
     }
@@ -47,7 +47,7 @@ public sealed class ApplicationRolesController(
     {
         if (!BrowserActionRequest.IsValid(Request))
         {
-            return Forbid();
+            return StatusCode(StatusCodes.Status403Forbidden);
         }
 
         if (string.IsNullOrWhiteSpace(clientId))
@@ -60,14 +60,14 @@ public sealed class ApplicationRolesController(
             return BadRequest(error);
         }
 
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
         return FromBackend(await Backend.CreateApplicationRoleAsync(
-            owner.OwnerId!,
+            actor,
             clientId,
             form,
             cancellationToken));
@@ -82,7 +82,7 @@ public sealed class ApplicationRolesController(
     {
         if (!BrowserActionRequest.IsValid(Request))
         {
-            return Forbid();
+            return StatusCode(StatusCodes.Status403Forbidden);
         }
 
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(roleId))
@@ -90,14 +90,14 @@ public sealed class ApplicationRolesController(
             return BadRequest();
         }
 
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
         return FromBackend(await Backend.DeleteApplicationRoleAsync(
-            owner.OwnerId!,
+            actor,
             clientId,
             roleId,
             cancellationToken));
@@ -121,14 +121,14 @@ public sealed class ApplicationRolesController(
             return BadRequest();
         }
 
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
         return FromBackend(await Backend.GetApplicationRoleMembersAsync(
-            owner.OwnerId!,
+            actor,
             clientId,
             roleId,
             page,
@@ -146,7 +146,7 @@ public sealed class ApplicationRolesController(
     {
         if (!BrowserActionRequest.IsValid(Request))
         {
-            return Forbid();
+            return StatusCode(StatusCodes.Status403Forbidden);
         }
 
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(roleId))
@@ -159,14 +159,14 @@ public sealed class ApplicationRolesController(
             return BadRequest(error);
         }
 
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
         return FromBackend(await Backend.AddApplicationRoleMemberAsync(
-            owner.OwnerId!,
+            actor,
             clientId,
             roleId,
             form,
@@ -183,7 +183,7 @@ public sealed class ApplicationRolesController(
     {
         if (!BrowserActionRequest.IsValid(Request))
         {
-            return Forbid();
+            return StatusCode(StatusCodes.Status403Forbidden);
         }
 
         if (string.IsNullOrWhiteSpace(clientId)
@@ -193,14 +193,14 @@ public sealed class ApplicationRolesController(
             return BadRequest();
         }
 
-        var owner = await ResolveOwnerAsync(organizationId, cancellationToken);
-        if (OwnerResolutionError(owner) is { } ownerError)
+        var actor = await GetApplicationActorAsync(organizationId, cancellationToken);
+        if (actor is null)
         {
-            return ownerError;
+            return Unauthorized();
         }
 
         return FromBackend(await Backend.DeleteApplicationRoleMemberAsync(
-            owner.OwnerId!,
+            actor,
             clientId,
             roleId,
             accountId,

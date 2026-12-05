@@ -4,6 +4,7 @@ using Dapper;
 using Microsoft.Extensions.Options;
 using MySql.Data.MySqlClient;
 using OAuth2.Data;
+using OAuth2.DataTransfer;
 using OAuth2.Options;
 
 namespace OAuth2.Repositories;
@@ -16,21 +17,21 @@ internal sealed class MySqlApplicationSecrets(IOptions<MySqlOptions> mysqlOption
 
     public async Task<GeneratedOAuthApplicationSecret?> AddAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var ownerId = await MySqlApplicationAccess.ResolveOwnerAsync(connection, transaction, actor, cancellationToken);
 
         const string LOCK_QUERY = """
             SELECT `application_type`
             FROM `client`
             WHERE `id` = @clientId
-                AND `owner_id` = @ownerId
+                AND `owner_id` = BINARY @ownerId
                 AND `removed_at` IS NULL
             FOR UPDATE
             """;
@@ -90,7 +91,7 @@ internal sealed class MySqlApplicationSecrets(IOptions<MySqlOptions> mysqlOption
             UPDATE `client`
             SET `requires_secret` = TRUE
             WHERE `id` = @clientId
-                AND `owner_id` = @ownerId
+                AND `owner_id` = BINARY @ownerId
                 AND `removed_at` IS NULL
             """;
         command = new CommandDefinition(
@@ -116,16 +117,17 @@ internal sealed class MySqlApplicationSecrets(IOptions<MySqlOptions> mysqlOption
 
     public async Task<bool> DeleteAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         long secretId,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(secretId);
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var ownerId = await MySqlApplicationAccess.ResolveOwnerAsync(connection, transaction, actor, cancellationToken);
 
         const string QUERY = """
             UPDATE `client_secret` `s`
@@ -135,26 +137,29 @@ internal sealed class MySqlApplicationSecrets(IOptions<MySqlOptions> mysqlOption
             WHERE `s`.`id` = @secretId
                 AND `s`.`client_id` = @clientId
                 AND `s`.`removed_at` IS NULL
-                AND `c`.`owner_id` = @ownerId
+                AND `c`.`owner_id` = BINARY @ownerId
                 AND `c`.`removed_at` IS NULL
             """;
         var command = new CommandDefinition(
             QUERY,
             new { clientId, ownerId, secretId, removedAt = DateTime.UtcNow },
+            transaction,
             cancellationToken: cancellationToken);
-        return await connection.ExecuteAsync(command) == 1;
+        var deleted = await connection.ExecuteAsync(command) == 1;
+        await transaction.CommitAsync(cancellationToken);
+        return deleted;
     }
 
     public async Task<IReadOnlyList<OAuthApplicationSecret>> GetOwnedAsync(
         string clientId,
-        string ownerId,
+        ApplicationActor actor,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
+        var ownerId = await MySqlApplicationAccess.ResolveOwnerAsync(connection, null, actor, cancellationToken);
 
         const string QUERY = """
             SELECT
@@ -167,7 +172,7 @@ internal sealed class MySqlApplicationSecrets(IOptions<MySqlOptions> mysqlOption
                 ON `c`.`id` = `s`.`client_id`
             WHERE `s`.`client_id` = @clientId
                 AND `s`.`removed_at` IS NULL
-                AND `c`.`owner_id` = @ownerId
+                AND `c`.`owner_id` = BINARY @ownerId
                 AND `c`.`removed_at` IS NULL
             ORDER BY `s`.`created_at` DESC, `s`.`id` DESC
             """;
