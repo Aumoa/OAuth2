@@ -62,6 +62,31 @@
 
 배포 시에는 Frontend·Backend를 같은 릴리스로 전환한다. 두 서비스 사이의 앱 관리 요청 형식이 바뀌어 구버전과 신버전이 섞이면 해당 요청이 거절될 수 있다. 운영 검증에는 테스트 조직의 역할별 조회·변경 결과와 이미지 digest를 기록한다. 내부 서비스 호출자 인증과 네트워크 격리는 D1에서 별도로 추적한다.
 
+## D1 운영 재점검 · 2026-12-06
+
+**미충족.** Kubernetes `default` 네임스페이스의 OAuth2와 공유 Redis를 읽기 전용으로 확인했다. OAuth2 실행 이미지의 인덱스 digest는 Backend `9598b3d675d0`, Frontend `cdff9541291d`로, 배포 기록의 `b5f5099` 후보와 일치한다. Redis 실행 버전은 7.4.10이다.
+
+| 점검 대상 | 운영 근거 |
+|---|---|
+| 공개 경로와 Backend 호출자 | `accounts.libepriv.com`의 Ingress는 `oauth2-service:8080`을 통해 Frontend로 연결된다. Backend는 `oauth2-backend-service:8080` ClusterIP이며, 직접 연결된 Ingress나 Service 외부 IP는 확인되지 않았다. 확인한 애플리케이션 호출 설정은 `oauth2-frontend`의 `http://oauth2-backend-service:8080`이다. Backend의 같은 주소 참조는 `AllowedHosts` 설정이다. 배포 소스에는 Backend의 호출 서비스 인증이 없으며, Frontend·Backend·Redis Pod 모두 `default` 서비스 계정을 사용한다. Frontend·Backend의 시작·준비·생존 점검은 TCP다. Backend의 8080 소켓 스냅샷에는 연결이 없었으므로 설정에 드러나지 않는 간헐적 호출자는 판단할 수 없다. [BFF의 Backend 클라이언트 등록](OAuth2.Frontend/Program.cs) · [Backend 시작 설정](OAuth2.Backend/Program.cs) |
+| NetworkPolicy와 집행 | 전체 네임스페이스의 표준 NetworkPolicy는 0개였다. 추가 네트워크 정책 API나 별도 정책 집행 컨트롤러는 Kubernetes API와 워크로드 목록에서 확인되지 않았고, `kube-flannel` DaemonSet에는 Flannel v0.28.4 컨테이너만 있었다. Flannel 자체는 NetworkPolicy를 집행하지 않으므로 집행 구성부터 검증해야 한다. 노드 방화벽과 클러스터 외부 방화벽 규칙은 확인 범위 밖이다. [Kubernetes NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) · [Flannel 정책 집행 문서](https://github.com/flannel-io/flannel/blob/master/Documentation/netpol.md) |
+| Redis ACL·TLS | `redis-service:6379`는 headless ClusterIP이며 EndpointSlice는 `redis-0`을 가리킨다. 운영 Redis의 `CONFIG GET` 결과는 `port=6379`, `tls-port=0`, `protected-mode=no`였다. ACL 사용자는 `default` 한 개이며 `on`, `nopass`, `+@all`, `~*`, `&*`로 활성화돼 있다. Redis에 연결할 수 있는 클라이언트는 비밀번호 없이 모든 명령·키·Pub/Sub 채널을 사용할 수 있다. OAuth2 양쪽의 연결 설정에도 TLS 옵션이나 Redis 자격 증명 참조가 없다. [Redis ACL](https://redis.io/docs/latest/operate/oss_and_stack/management/security/acl/) · [Redis TLS](https://redis.io/docs/latest/operate/oss_and_stack/management/security/encryption/) |
+
+**공유 Redis 소비자.** `CLIENT LIST TYPE NORMAL`의 원격 주소를 실행 중인 Pod IP와 대조했다. 단일 시점에서 조회 자체의 로컬 연결을 제외하고 9개 워크로드의 연결 33개를 확인했다. 아래의 중지된 워크로드도 재가동 시 연결이 필요할 수 있다.
+
+| 확인 근거 | 워크로드 (`default`) |
+|---|---|
+| 활성 연결과 설정 | `oauth2-frontend`, `oauth2-backend`, `discord-bot`, `lychee`, `master-admin`, `master-server`, `noraebook-v2`, `npay`, `secret-gate`. `secret-gate`는 ConfigMap의 `DataProtection__RedisConnectionString`을 사용한다. |
+| 설정에 Redis 참조가 있고 복제본 0개 | `noraebook`, `planka`, `minecraft`, `viewer-clone`. `viewer-clone`은 ConfigMap을 참조한다. |
+
+**필요한 조치와 완료 기준**
+
+1. **Backend 접근 제한과 호출자 인증.** Flannel과 호환되는 NetworkPolicy 집행 구성을 검증한 뒤 Backend의 앱 호출을 Frontend에서만 받도록 제한한다. 기존 TCP 상태 점검을 보존한다. HTTP 호출은 전용 워크로드 신원을 검증하는 TLS 연결로 전환한다. 격리 환경에서 Frontend 호출·시작·준비·생존 점검은 성공하고, 미승인 워크로드와 서비스 신원을 제시하지 않은 앱 호출은 차단돼야 한다.
+2. **OAuth2 Redis 분리와 최소 권한.** 인증용 Redis를 공유 인스턴스에서 분리하고, Frontend·Backend에 각자 필요한 명령·키만 허용하는 ACL 계정을 제공한다. 인증용 인스턴스는 TLS만 수신하고 클라이언트가 인증서를 검증하도록 구성하며 무암호 기본 사용자를 비활성화한다. 공유 Redis에도 접근 제한·ACL·TLS를 적용하되, 위 목록의 서비스별 설정과 재가동 절차를 확인한 뒤 전환한다.
+3. **세션과 연결 서비스 회귀 확인.** 인증용 Redis 이동 시 기존 브라우저 세션·기억 로그인·인가 코드의 보존 또는 만료 계획을 정한다. 격리 환경에서 로그인·로그아웃·코드 교환·OIDC Config/Basic과 공유 Redis를 사용하는 다른 서비스의 대표 흐름을 확인한다. 전환 후 정책 집행, 인증서 검증, 서비스별 ACL 범위, 허용·거절 결과를 배포 digest와 함께 기록한다.
+
+**재현 범위.** Kubernetes의 Ingress·Service·EndpointSlice·NetworkPolicy·워크로드 및 ConfigMap 참조와 Redis의 `CONFIG GET`, `ACL USERS`, `ACL GETUSER default`, `CLIENT LIST TYPE NORMAL`을 사용했다. ACL 플래그와 권한 범위, Pod별 연결 수만 남겼다. 운영에서 새 접근을 시도하지 않았으며 Secret 원문과 Redis 키·값은 읽지 않았다.
+
 ## 이 저장소에서 다시 실행하기
 
 - **기능 회귀** — 루트에서 `dotnet test OAuth2.slnx`. 일회용 MySQL 포트를 `OAUTH2_TEST_MYSQL_PORT`, 일회용 Redis 연결 문자열을 `OAUTH2_TEST_REDIS`에 지정한다. 실행 후 통과·실패·건너뜀 수를 모두 기록한다. [MySQL 테스트 조건](OAuth2.Backend.Tests/Repositories/MySqlFactAttribute.cs) · [Redis 테스트 조건](OAuth2.Frontend.Tests/Services/RedisFactAttribute.cs)
