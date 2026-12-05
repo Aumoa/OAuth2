@@ -48,7 +48,7 @@
 
 ## B4 재점검 · 2026-12-06
 
-**개발본 충족 · 운영 배포 후 확인 대기.** 브라우저 요청은 BFF의 로그인 세션에서 작업자를 결정하고, Backend는 조직 앱을 변경하는 트랜잭션 안에서 현재 멤버십을 잠그고 역할을 확인한다. 앱 쓰기에는 생성·삭제, 리디렉션 URI·scope·그룹 매핑 저장, 시크릿 발급·폐기, 앱 역할 생성·삭제와 멤버 배정·해제가 포함된다. 시크릿 조회는 접두사 등 메타데이터만 반환한다. [권한 판정](OAuth2.Backend/Repositories/MySqlApplicationAccess.cs)
+**운영 배포 완료 · 운영 역할별 확인 대기.** 브라우저 요청은 BFF의 로그인 세션에서 작업자를 결정하고, Backend는 조직 앱을 변경하는 트랜잭션 안에서 현재 멤버십을 잠그고 역할을 확인한다. 앱 쓰기에는 생성·삭제, 리디렉션 URI·scope·그룹 매핑 저장, 시크릿 발급·폐기, 앱 역할 생성·삭제와 멤버 배정·해제가 포함된다. 시크릿 조회는 접두사 등 메타데이터만 반환한다. [권한 판정](OAuth2.Backend/Repositories/MySqlApplicationAccess.cs)
 
 | 작업자 | 조직 앱 조회 | 조직 앱 변경 |
 |---|---|---|
@@ -61,6 +61,15 @@
 일회용 MySQL·Redis를 사용한 .NET 테스트 226개 통과, 실패·건너뜀 0개. Backend HTTP 테스트에서 역할별 상태 코드와 거절 후 저장값을 확인했다. BFF 테스트에서는 세션 계정과 역할을 배정받는 대상 계정이 구분되는지 확인했다. Edge에서 합성 역할 데이터를 사용해 편집 화면과 생성 페이지도 대조했다. [Backend 권한 테스트](OAuth2.Backend.Tests/Repositories/OrganizationApplicationAccessTests.cs) · [BFF 세션 테스트](OAuth2.Frontend.Tests/Services/ApplicationManagementProxyTests.cs)
 
 배포 시에는 Frontend·Backend를 같은 릴리스로 전환한다. 두 서비스 사이의 앱 관리 요청 형식이 바뀌어 구버전과 신버전이 섞이면 해당 요청이 거절될 수 있다. 운영 검증에는 테스트 조직의 역할별 조회·변경 결과와 이미지 digest를 기록한다. 내부 서비스 호출자 인증과 네트워크 격리는 D1에서 별도로 추적한다.
+
+운영 v1.4.1 배포를 2026-12-06 01:49 KST에 확인했다. 소스는 `fa002411b10aef0b81c24d90e7aa030bd2aaca35`이다.
+
+- Backend `sha256:85b4fe6e3e32de305323232e92d86e9c28faf3dd7d4b24602584137b1400a3fc`
+- Frontend `sha256:d999fd8c705644231a61f34578264150bb9c0f78935c5678d078bc3a060a7cce`
+
+구버전 두 Pod와 Service 엔드포인트가 모두 사라진 뒤 Backend, Frontend 순으로 기동했다. 두 Pod의 실행 digest와 Ready 상태를 확인했다. 공개 Discovery·JWKS·로그인 HTTP 200, 비로그인 앱 관리 조회 HTTP 401, 기존 등록 7개의 PKCE S256 로그인 리디렉션 HTTP 302를 확인했다. 격리 MySQL·Redis로 .NET 테스트 226개를 다시 실행해 실패와 건너뜀 없이 통과했다.
+
+운영 역할별 쓰기 검증은 대기 중이다. Viewer는 개인 소유 앱이다. 운영 테스트 조직의 앱과 owner·admin·member의 로그인 세션을 확보한 뒤, 두 관리자 역할의 쓰기 성공, member 조회 및 쓰기 HTTP 403, 거절 후 리디렉션 URI·시크릿 목록·앱 역할 유지 여부를 확인한다.
 
 ## D1 운영 재점검 · 2026-12-06
 
