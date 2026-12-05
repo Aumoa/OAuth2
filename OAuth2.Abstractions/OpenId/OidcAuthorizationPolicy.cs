@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using OAuth2.Data;
 
 namespace OAuth2.OpenId;
@@ -6,6 +7,8 @@ namespace OAuth2.OpenId;
 public static class OidcAuthorizationPolicy
 {
     public const string ConsentPrompt = "consent";
+    public const string LoginPrompt = "login";
+    public const string NonePrompt = "none";
 
     public static bool TryValidateRegisteredApplication(
         OidcAuthorizationRequest? request,
@@ -54,12 +57,18 @@ public static class OidcAuthorizationPolicy
             return false;
         }
 
+        if (request.RequestUri is not null)
+        {
+            error = "request_uri_not_supported";
+            return false;
+        }
+
         var prompts = OidcScopePolicy.Split(request.Prompt);
         if (prompts.Distinct(StringComparer.Ordinal).Count() != prompts.Length
-            || prompts.Any(prompt => !string.Equals(
-                prompt,
-                ConsentPrompt,
-                StringComparison.Ordinal)))
+            || prompts.Any(prompt => prompt is not (ConsentPrompt or LoginPrompt or NonePrompt))
+            || (prompts.Contains(NonePrompt, StringComparer.Ordinal) && prompts.Length != 1)
+            || (request.MaxAge is not null && !TryReadMaxAge(request.MaxAge, out _))
+            || !OidcRequestedClaims.TryParse(request.Claims, out _))
         {
             error = "invalid_request";
             return false;
@@ -106,7 +115,9 @@ public static class OidcAuthorizationPolicy
             return false;
         }
 
-        if (!Pkce.IsValidChallenge(request.CodeChallenge, request.CodeChallengeMethod))
+        var hasNoPkce = request.CodeChallenge is null && request.CodeChallengeMethod is null;
+        if ((!hasNoPkce || !configuration.Application.RequiresSecret)
+            && !Pkce.IsValidChallenge(request.CodeChallenge, request.CodeChallengeMethod))
         {
             normalizedScope = null;
             error = "invalid_request";
@@ -116,4 +127,14 @@ public static class OidcAuthorizationPolicy
         error = null;
         return true;
     }
+
+    public static bool RequiresFreshLogin(OidcAuthorizationRequest request, long authTime, long now)
+    {
+        return OidcScopePolicy.Split(request.Prompt).Contains(LoginPrompt, StringComparer.Ordinal)
+            || (TryReadMaxAge(request.MaxAge, out var maxAge)
+                && (maxAge == 0 || now - authTime >= maxAge));
+    }
+
+    private static bool TryReadMaxAge(string? value, out long maxAge) =>
+        long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out maxAge);
 }

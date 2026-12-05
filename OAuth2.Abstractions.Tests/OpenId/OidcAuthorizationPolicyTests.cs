@@ -74,6 +74,36 @@ public sealed class OidcAuthorizationPolicyTests
         Assert.Equal("invalid_request", error);
     }
 
+    [Theory]
+    [InlineData(false, null, null, false)]
+    [InlineData(true, null, null, true)]
+    [InlineData(true, "", null, false)]
+    [InlineData(true, null, "S256", false)]
+    [InlineData(true, "incomplete", null, false)]
+    public void TryValidateRegisteredApplication_AllowsOmittedPkceOnlyForConfidentialClients(
+        bool requiresSecret,
+        string? challenge,
+        string? method,
+        bool expected)
+    {
+        var request = CreateRequest() with
+        {
+            CodeChallenge = challenge,
+            CodeChallengeMethod = method
+        };
+        var application = CreateApplication();
+        application = application with
+        {
+            Application = application.Application with { RequiresSecret = requiresSecret }
+        };
+
+        var valid = OidcAuthorizationPolicy.TryValidateRegisteredApplication(
+            request, application, out _, out var error, out _);
+
+        Assert.Equal(expected, valid);
+        Assert.Equal(expected ? null : "invalid_request", error);
+    }
+
     [Fact]
     public void TryValidateRegisteredApplication_AcceptsDynamicDesktopLoopbackPort()
     {

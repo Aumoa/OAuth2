@@ -87,6 +87,7 @@ internal sealed class RedisSessionsRepository(
 
         return new SessionRecord
         {
+            ActiveAccountKey = account.Key,
             GrantedScope = account.GrantedScope,
             SessionScope = account.SessionScope,
             Claims = account.Claims

@@ -15,6 +15,9 @@ public sealed record OidcAuthorizationRequest
     public string? Nonce { get; init; }
 
     public string? Prompt { get; init; }
+    public string? MaxAge { get; init; }
+    public string? RequestUri { get; init; }
+    public string? Claims { get; init; }
 
     public string? CodeChallenge { get; init; }
 

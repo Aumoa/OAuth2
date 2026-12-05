@@ -8,5 +8,13 @@ public interface IAuthorizationCodes
 
     ValueTask<AuthorizationCodeBody?> PopAsync(
         string code,
+        string clientId,
         CancellationToken cancellationToken = default);
+
+    ValueTask<AuthorizationCodeBody?> ReadAsync(string code, CancellationToken cancellationToken);
+
+    ValueTask<bool> RedeemAsync(
+        string code, string accessTokenId, TimeSpan retention, CancellationToken cancellationToken);
+
+    ValueTask<bool> IsAccessTokenRevokedAsync(string accessTokenId, CancellationToken cancellationToken);
 }

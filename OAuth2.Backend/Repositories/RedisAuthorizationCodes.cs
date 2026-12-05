@@ -10,26 +10,40 @@ internal sealed class RedisAuthorizationCodes(
     ILogger<RedisAuthorizationCodes> logger) : IAuthorizationCodes
 {
     private const string KeyPrefix = "oauth2:authorization_code:";
+    private const string RevokedAccessTokenPrefix = "oauth2:revoked_access_token:";
 
     private const string PopScript = """
-        if redis.call('EXISTS', KEYS[1]) == 0 then
+        if redis.call('HGET', KEYS[1], 'client_id') ~= ARGV[1] then
             return nil
         end
 
-        local values = redis.call('HMGET', KEYS[1],
-            'account_id',
-            'client_id',
-            'scope',
-            'redirect_uri',
-            'nonce',
-            'code_challenge',
-            'code_challenge_method',
-            'auth_time',
-            'create_remembered_session')
+        local values = redis.call('HMGET', KEYS[1], unpack(ARGV, 2))
 
         redis.call('DEL', KEYS[1])
         return values
         """;
+
+    private const string RedeemScript = """
+        local ttl = redis.call('PTTL', KEYS[1])
+        if ttl <= 0 then
+            return 0
+        end
+
+        if redis.call('HEXISTS', KEYS[1], 'redeemed') == 1 then
+            redis.call('SET', KEYS[2], '1', 'PX', ttl)
+            return 0
+        end
+
+        redis.call('HSET', KEYS[1], 'redeemed', '1')
+        redis.call('PEXPIRE', KEYS[1], math.max(ttl, tonumber(ARGV[1])))
+        return 1
+        """;
+
+    private static readonly RedisValue[] s_BodyFields =
+    [
+        "account_id", "client_id", "scope", "redirect_uri", "nonce", "code_challenge",
+        "code_challenge_method", "auth_time", "create_remembered_session", "claims"
+    ];
 
     public async ValueTask<string> PushAsync(
         AuthorizationCodeBody body,
@@ -47,7 +61,8 @@ internal sealed class RedisAuthorizationCodes(
             new("code_challenge", body.CodeChallenge ?? string.Empty),
             new("code_challenge_method", body.CodeChallengeMethod ?? string.Empty),
             new("auth_time", body.AuthTime.ToString(CultureInfo.InvariantCulture)),
-            new("create_remembered_session", body.CreateRememberedSession ? "1" : "0")
+            new("create_remembered_session", body.CreateRememberedSession ? "1" : "0"),
+            new("claims", body.Claims ?? string.Empty)
         ];
 
         var database = connection.GetDatabase();
@@ -58,25 +73,50 @@ internal sealed class RedisAuthorizationCodes(
 
     public async ValueTask<AuthorizationCodeBody?> PopAsync(
         string code,
+        string clientId,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
 
         var result = await connection.GetDatabase()
-            .ScriptEvaluateAsync(PopScript, [KeyPrefix + code])
+            .ScriptEvaluateAsync(PopScript, [KeyPrefix + code], [clientId, ..s_BodyFields])
             .WaitAsync(cancellationToken);
         if (result.IsNull)
         {
             return null;
         }
 
-        var values = (RedisResult[]?)result;
-        if (values is not { Length: 9 })
-        {
-            logger.LogError("Invalid authorization code record was read from Redis.");
-            return null;
-        }
+        return Parse(((RedisResult[])result!).Select(static value => (RedisValue)value).ToArray());
+    }
 
+    public async ValueTask<AuthorizationCodeBody?> ReadAsync(
+        string code, CancellationToken cancellationToken)
+    {
+        var values = await connection.GetDatabase()
+            .HashGetAsync(KeyPrefix + code, s_BodyFields)
+            .WaitAsync(cancellationToken);
+        return values[0].IsNull ? null : Parse(values);
+    }
+
+    public async ValueTask<bool> RedeemAsync(
+        string code, string accessTokenId, TimeSpan retention, CancellationToken cancellationToken)
+    {
+        var result = await connection.GetDatabase()
+            .ScriptEvaluateAsync(RedeemScript, [KeyPrefix + code, RevokedAccessTokenPrefix + accessTokenId],
+                [(long)retention.TotalMilliseconds])
+            .WaitAsync(cancellationToken);
+        return (long)result == 1;
+    }
+
+    public async ValueTask<bool> IsAccessTokenRevokedAsync(string accessTokenId, CancellationToken cancellationToken)
+    {
+        return await connection.GetDatabase()
+            .KeyExistsAsync(RevokedAccessTokenPrefix + accessTokenId)
+            .WaitAsync(cancellationToken);
+    }
+
+    private AuthorizationCodeBody? Parse(RedisValue[] values)
+    {
         var accountId = Read(values[0]);
         var clientId = Read(values[1]);
         var scope = Read(values[2]);
@@ -106,12 +146,13 @@ internal sealed class RedisAuthorizationCodes(
             EmptyToNull(codeChallenge),
             EmptyToNull(codeChallengeMethod),
             authTime,
-            string.Equals(createRememberedSessionValue, "1", StringComparison.Ordinal));
+            string.Equals(createRememberedSessionValue, "1", StringComparison.Ordinal),
+            EmptyToNull(Read(values[9])));
     }
 
-    private static string? Read(RedisResult value)
+    private static string? Read(RedisValue value)
     {
-        return value.IsNull ? null : ((RedisValue)value).ToString();
+        return value.IsNull ? null : value.ToString();
     }
 
     private static string? EmptyToNull(string? value)

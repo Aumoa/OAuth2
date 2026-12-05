@@ -12,6 +12,8 @@ public sealed class OidcTokenIssuer(
     OidcSigningKey signingKey,
     IOptions<OidcProviderOptions> options)
 {
+    private const string AdditionalUserInfoClaims = "oidc_userinfo_claims";
+
     public OidcTokenResponse Issue(
         Account account,
         IReadOnlyList<AccountClaim> accountClaims,
@@ -22,7 +24,10 @@ public sealed class OidcTokenIssuer(
         string scope,
         long authTime,
         string? nonce,
-        string? refreshToken = null)
+        string? refreshToken = null,
+        string? accessTokenId = null,
+        OidcRequestedClaims? requestedClaims = null,
+        IEnumerable<string>? allowedScopes = null)
     {
         var now = DateTimeOffset.UtcNow;
         var expiresAt = now.AddMinutes(options.Value.AccessTokenLifetimeMinutes);
@@ -52,15 +57,33 @@ public sealed class OidcTokenIssuer(
         }
         accessTokenClaims["scope"] = scope;
         accessTokenClaims["client_id"] = clientId;
-        accessTokenClaims["jti"] = OidcJwt.Base64UrlEncode(
+        accessTokenClaims["jti"] = accessTokenId ?? OidcJwt.Base64UrlEncode(
             RandomNumberGenerator.GetBytes(16));
 
         var idTokenClaims = CreateTokenClaims(
-            userClaims,
+            userClaims.Where(static pair => pair.Key == "sub"),
             clientId,
             authTime,
             now,
             expiresAt);
+        idTokenClaims["acr"] = OidcClaimPolicy.PasswordAuthenticationContext;
+        if (requestedClaims is not null && allowedScopes is not null)
+        {
+            var availableScope = string.Join(' ', allowedScopes.Where(
+                static value => value is "openid" or "profile" or "email" or "address" or "phone"));
+            var availableClaims = OidcUserInfoFactory.Create(
+                account, accountClaims, organizationClaims, availableScope, options.Value.Issuer);
+            var additionalUserInfo = SelectRequestedClaims(requestedClaims.UserInfo, availableClaims);
+            if (additionalUserInfo.Count > 0)
+            {
+                accessTokenClaims[AdditionalUserInfoClaims] = additionalUserInfo;
+            }
+
+            foreach (var (name, value) in SelectRequestedClaims(requestedClaims.IdToken, availableClaims))
+            {
+                idTokenClaims.TryAdd(name, value);
+            }
+        }
         if (!string.IsNullOrWhiteSpace(nonce))
         {
             idTokenClaims["nonce"] = nonce;
@@ -78,9 +101,11 @@ public sealed class OidcTokenIssuer(
 
     public bool TryGetUserInfo(
         string? accessToken,
-        out Dictionary<string, JsonElement>? userInfo)
+        out Dictionary<string, JsonElement>? userInfo,
+        out string? accessTokenId)
     {
         userInfo = null;
+        accessTokenId = null;
         if (!signingKey.TryValidate(
                 accessToken,
                 "at+jwt",
@@ -90,6 +115,7 @@ public sealed class OidcTokenIssuer(
             || claims is null
             || !TryGetString(claims, "sub", out _)
             || !TryGetString(claims, "client_id", out var clientId)
+            || !TryGetString(claims, "jti", out accessTokenId)
             || !TryGetString(claims, "aud", out var audience)
             || !string.Equals(clientId, audience, StringComparison.Ordinal)
             || !TryGetString(claims, "scope", out var scope)
@@ -101,11 +127,50 @@ public sealed class OidcTokenIssuer(
         }
 
         userInfo = OidcClaimPolicy.Filter(claims, normalizedScope);
+        if (claims.TryGetValue(AdditionalUserInfoClaims, out var additional)
+            && additional.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var claim in additional.EnumerateObject())
+            {
+                userInfo.TryAdd(claim.Name, claim.Value);
+            }
+        }
         return userInfo.ContainsKey("sub");
     }
 
+    private static Dictionary<string, JsonElement> SelectRequestedClaims(
+        JsonElement requested, IReadOnlyDictionary<string, JsonElement> available)
+    {
+        var selected = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (requested.ValueKind != JsonValueKind.Object)
+        {
+            return selected;
+        }
+
+        foreach (var claim in requested.EnumerateObject())
+        {
+            if (!available.TryGetValue(claim.Name, out var value))
+            {
+                continue;
+            }
+
+            if (claim.Value.ValueKind == JsonValueKind.Object
+                && ((claim.Value.TryGetProperty("value", out var expected)
+                        && !JsonElement.DeepEquals(value, expected))
+                    || (claim.Value.TryGetProperty("values", out var alternatives)
+                        && !alternatives.EnumerateArray().Any(item => JsonElement.DeepEquals(value, item)))))
+            {
+                continue;
+            }
+
+            selected[claim.Name] = value;
+        }
+
+        return selected;
+    }
+
     private Dictionary<string, object?> CreateTokenClaims(
-        IReadOnlyDictionary<string, JsonElement> userClaims,
+        IEnumerable<KeyValuePair<string, JsonElement>> userClaims,
         string clientId,
         long authTime,
         DateTimeOffset now,

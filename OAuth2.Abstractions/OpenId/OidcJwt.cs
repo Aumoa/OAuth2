@@ -133,7 +133,7 @@ public static class OidcJwt
             && string.Equals(property.GetString(), expected, StringComparison.Ordinal);
     }
 
-    private static bool TryBase64UrlDecode(
+    internal static bool TryBase64UrlDecode(
         string value,
         [NotNullWhen(true)] out byte[]? bytes)
     {

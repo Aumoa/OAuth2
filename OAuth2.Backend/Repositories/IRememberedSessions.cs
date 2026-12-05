@@ -11,6 +11,11 @@ public interface IRememberedSessions
         string token,
         CancellationToken cancellationToken = default);
 
+    ValueTask<string?> GetAuthorizedScopeAsync(string token, string clientId, CancellationToken cancellationToken);
+
+    ValueTask SaveAuthorizedScopeAsync(
+        string token, string clientId, string scope, CancellationToken cancellationToken);
+
     ValueTask DeleteAsync(
         string token,
         CancellationToken cancellationToken = default);

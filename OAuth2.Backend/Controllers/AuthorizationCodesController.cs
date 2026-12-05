@@ -38,6 +38,12 @@ public sealed class AuthorizationCodesController(
             return BadRequest(validation.Error);
         }
 
+        if (OidcScopePolicy.Split(form.Authorization!.Prompt)
+                .Contains(OidcAuthorizationPolicy.NonePrompt, StringComparer.Ordinal))
+        {
+            return BadRequest(new { error = "login_required" });
+        }
+
         if (RequiresOfflineAccessConsent(validation.NormalizedScope)
             && !form.ConsentGranted)
         {
@@ -100,6 +106,33 @@ public sealed class AuthorizationCodesController(
             return Unauthorized();
         }
 
+        if (OidcAuthorizationPolicy.RequiresFreshLogin(
+                form.Authorization!,
+                rememberedSession.AuthTime,
+                DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
+        {
+            return Conflict(new { error = "reauthentication_required" });
+        }
+
+        var authorization = form.Authorization!;
+        if (OidcScopePolicy.Split(authorization.Prompt)
+                .Contains(OidcAuthorizationPolicy.NonePrompt, StringComparer.Ordinal))
+        {
+            var previousScope = await rememberedSessions.GetAuthorizedScopeAsync(
+                form.Token, authorization.ClientId!, cancellationToken);
+            if (authorization.Claims is not null || previousScope is null
+                || OidcScopePolicy.Split(validation.NormalizedScope)
+                    .Except(OidcScopePolicy.Split(previousScope), StringComparer.Ordinal).Any())
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "consent_required" });
+            }
+        }
+        else if (validation.NormalizedScope != InternalOidcAuthorization.Scope)
+        {
+            await rememberedSessions.SaveAuthorizedScopeAsync(
+                form.Token, authorization.ClientId!, validation.NormalizedScope, cancellationToken);
+        }
+
         var account = await accounts.GetAccountAsync(
             rememberedSession.AccountId,
             cancellationToken);
@@ -138,7 +171,8 @@ public sealed class AuthorizationCodesController(
                 authorization.CodeChallenge,
                 authorization.CodeChallengeMethod,
                 authTime,
-                false),
+                false,
+                authorization.Claims),
             cancellationToken);
         var redirectUri = QueryHelpers.AddQueryString(
             authorization.RedirectUri!,
@@ -165,6 +199,12 @@ public sealed class AuthorizationCodesController(
                 accountId,
                 authTime,
                 cancellationToken);
+            if (normalizedScope != InternalOidcAuthorization.Scope)
+            {
+                await rememberedSessions.SaveAuthorizedScopeAsync(
+                    rememberedSession.Token, authorization.ClientId!, normalizedScope, cancellationToken);
+            }
+
             sessionGrant = new GrantedUserInfo
             {
                 Scope = InternalOidcAuthorization.Scope,

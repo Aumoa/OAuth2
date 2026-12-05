@@ -43,8 +43,6 @@ const authorization = computed<AuthorizationRequest | null>(() => {
     || !responseType
     || !scope
     || !authorizationState
-    || !codeChallenge
-    || !codeChallengeMethod
   ) {
     return null;
   }
@@ -57,6 +55,8 @@ const authorization = computed<AuthorizationRequest | null>(() => {
     state: authorizationState,
     nonce: queryValue('nonce'),
     prompt: queryValue('prompt'),
+    maxAge: queryValue('max_age'),
+    claims: queryValue('claims'),
     codeChallenge,
     codeChallengeMethod,
   };
@@ -174,7 +174,7 @@ async function continueWithRememberedAccountAsync(
     );
   } catch (error) {
     if (error instanceof HttpStatusCodeError
-      && (error.status === 401 || error.status === 404)) {
+      && (error.status === 401 || error.status === 404 || error.status === 409)) {
       account.canSignIn = false;
       requirePassword(account);
     } else {
@@ -296,7 +296,14 @@ onMounted(async () => {
   }
 
   try {
-    rememberedAccounts.value = await Sessions.getRememberedAccountsAsync();
+    const accounts = await Sessions.getRememberedAccountsAsync();
+    const requiresLogin = currentAuthorization.prompt?.split(/\s+/).includes('login') === true;
+    const maxAge = currentAuthorization.maxAge == null ? null : Number(currentAuthorization.maxAge);
+    rememberedAccounts.value = accounts.map(account => ({
+      ...account,
+      canSignIn: account.canSignIn && !requiresLogin && (maxAge === null
+        || (maxAge > 0 && Date.now() - Date.parse(account.authenticatedAt) < maxAge * 1000)),
+    }));
     state.value = rememberedAccounts.value.length > 0 ? 'accounts' : 'id';
   } catch {
     errorMessage.value = t('app.login.errors.accountListFailed');

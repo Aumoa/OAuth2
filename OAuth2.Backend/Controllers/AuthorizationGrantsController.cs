@@ -33,6 +33,7 @@ public sealed class AuthorizationGrantsController(
 
         var authorizationCode = await authorizationCodes.PopAsync(
             exchange.Code,
+            oauthOptions.Value.ClientId,
             cancellationToken);
         if (!authorizationCode.HasValue)
         {

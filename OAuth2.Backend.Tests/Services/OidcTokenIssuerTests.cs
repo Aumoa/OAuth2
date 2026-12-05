@@ -66,8 +66,38 @@ public sealed class OidcTokenIssuerTests
             out var idTokenClaims));
         Assert.DoesNotContain("roles", idTokenClaims!);
 
-        Assert.True(issuer.TryGetUserInfo(response.AccessToken, out var userInfo));
+        Assert.True(issuer.TryGetUserInfo(response.AccessToken, out var userInfo, out _));
         Assert.Contains("roles", userInfo!);
+    }
+
+    [Fact]
+    public void Issue_RespectsTheApplicationAllowlistAndClaimDestinations()
+    {
+        const string issuerUrl = "https://identity.example.com";
+        var options = Microsoft.Extensions.Options.Options.Create(new OidcProviderOptions { Issuer = issuerUrl });
+        using var signingKey = new OidcSigningKey(
+            options, new DevelopmentEnvironment(), NullLogger<OidcSigningKey>.Instance);
+        var issuer = new OidcTokenIssuer(signingKey, options);
+        Assert.True(OidcRequestedClaims.TryParse("""
+            {"userinfo":{"name":{"essential":true},"email":null},
+             "id_token":{"preferred_username":null,"name":{"value":"Not this user"}}}
+            """, out var requestedClaims));
+
+        var response = issuer.Issue(
+            new Account { Id = "user", Sub = "subject", Name = "User", Email = "user@example.com" },
+            [], [], [],
+            new GroupClaimMapping { Format = GroupClaimFormats.Dash, Selectors = [] },
+            "application", "openid", DateTimeOffset.UtcNow.ToUnixTimeSeconds(), null,
+            requestedClaims: requestedClaims, allowedScopes: ["openid", "profile"]);
+
+        Assert.True(issuer.TryGetUserInfo(response.AccessToken, out var userInfo, out _));
+        Assert.Equal("User", userInfo!["name"].GetString());
+        Assert.DoesNotContain("email", userInfo);
+        Assert.DoesNotContain("preferred_username", userInfo);
+        Assert.True(signingKey.TryValidate(response.IdToken, "JWT", issuerUrl, DateTimeOffset.UtcNow, out var idToken));
+        Assert.Equal("user", idToken!["preferred_username"].GetString());
+        Assert.Equal(OidcClaimPolicy.PasswordAuthenticationContext, idToken["acr"].GetString());
+        Assert.DoesNotContain("name", idToken);
     }
 
     private sealed class DevelopmentEnvironment : IWebHostEnvironment

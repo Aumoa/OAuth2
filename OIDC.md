@@ -1,9 +1,9 @@
 # OpenID Connect provider
 
 This service acts as an OpenID Provider for applications registered in the
-application management screen. Web, Android, iOS, and macOS applications are
-public clients and use the Authorization Code flow with mandatory PKCE
-(`S256`). Client secrets and refresh tokens are not currently issued.
+application management screen. Public clients use Authorization Code with
+PKCE (`S256`). Web applications with a client secret are confidential clients
+and may use Authorization Code without PKCE. PKCE is recommended for both.
 
 ## Public endpoints
 
@@ -58,8 +58,8 @@ requests to `OAuth2.Backend`.
 1. Create an application and use the generated ID returned by the server as `client_id`.
 2. Register the client's exact callback URL as a redirect URI.
 3. Keep `openid` enabled and select any additional claim scopes.
-4. Configure the client as a public/no-secret OIDC client with Authorization
-   Code flow and PKCE `S256`.
+4. Configure Authorization Code flow with PKCE `S256`. For a confidential web
+   client, configure `client_secret_basic` or `client_secret_post` as well.
 5. Set the authority/issuer to the configured `OpenId:Issuer`.
 
 Redirect URI rules depend on the immutable application type:
@@ -75,11 +75,24 @@ Redirect URI rules depend on the immutable application type:
 
 Prefer `127.0.0.1` and `[::1]` over `localhost` for macOS loopback redirects.
 
-Authorization requests must include `client_id`, `redirect_uri`,
-`response_type=code`, an `openid` scope, `state`, `code_challenge`, and
-`code_challenge_method=S256`. The token request uses form encoding with
-`grant_type=authorization_code`, the returned code, the same client and
-redirect URI, and the matching `code_verifier`.
+Send `client_id`, `redirect_uri`, `response_type=code`, a scope containing
+`openid`, and client-generated `state` to `/authorize` by GET or form POST.
+When using PKCE, send `code_challenge` and `code_challenge_method=S256`.
+Exchange the returned code at `/token` with the same client and redirect URI,
+and include the matching `code_verifier` for a PKCE-bound code. Confidential
+clients that omit PKCE should send a fresh `nonce` and verify it in the ID token.
+To request a refresh token, enable `offline_access` on the application and send
+`scope=openid offline_access` with `prompt=consent`.
+
+`prompt=none` uses the active login and a prior authorization of the same
+client and scopes. It returns `login_required` or `consent_required` when the
+session or authorization is missing.
+`prompt=login` and an elapsed `max_age` require fresh authentication.
+Unsigned Request Objects passed by value use the same authorization checks as
+query parameters. Discovery indicates that the `request` parameter is supported.
+Profile scopes grant claims through UserInfo. Use the `claims` parameter to
+request specific ID token claims within the application's allowed scopes.
+The ID token's `acr` describes the password authentication behind the session.
 
 ## Application identifiers
 

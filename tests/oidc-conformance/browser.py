@@ -22,7 +22,7 @@ def origin(url):
     return f"{parts.scheme}://{parts.netloc}"
 
 
-def visit(page, url, method):
+def visit(page, url, method, capture_login):
     if origin(url) not in (PROVIDER, SUITE):
         raise ValueError("The local browser can only visit the test provider and Suite.")
     if method == "GET":
@@ -55,33 +55,41 @@ def visit(page, url, method):
     if origin(page.url) == PROVIDER and urlsplit(page.url).path == "/login":
         remembered = page.locator(".remembered-account").first
         page.locator("#id, .remembered-account, [role=alert]").first.wait_for()
+        consent = page.locator(".offline-consent input")
+        if consent.is_visible():
+            consent.check()
         if remembered.is_visible():
             remembered.click()
-        if page.locator("#id").is_visible():
-            page.locator("#id").fill(os.environ["OIDC_TEST_ACCOUNT"])
+            page.wait_for_function(
+                """() => location.pathname !== '/login'
+                    || !!document.querySelector('#password')?.getClientRects().length"""
+            )
+        account = page.locator("#id")
+        if account.is_visible() and account.get_attribute("readonly") is None:
+            account.fill(os.environ["OIDC_TEST_ACCOUNT"])
             page.locator("form button[type=submit]").click()
         if origin(page.url) == PROVIDER:
+            page.locator("#password").wait_for(state="visible")
+            capture_login()
             page.locator("#password").fill(os.environ["OIDC_TEST_PASSWORD"])
-            consent = page.locator(".offline-consent input")
-            if consent.is_visible():
-                consent.check()
             page.locator("form button[type=submit]").click()
     if origin(page.url) == SUITE and "/callback" in urlsplit(page.url).path:
         page.locator("#submission_complete").wait_for(state="attached")
     return response
 
 
-def upload_error_evidence(api, page, module_id):
+def upload_evidence(api, page, module_id, source=None):
     images_url = f"log/{module_id}/images"
     for entry in api.get(images_url).raise_for_status().json():
-        if entry.get("upload") and not entry.get("img"):
+        if (entry.get("upload") and not entry.get("img")
+                and (source is None or entry.get("src") == source)):
             image = base64.b64encode(page.screenshot()).decode("ascii")
             api.post(
                 f"{images_url}/{entry['upload']}",
                 content="data:image/png;base64," + image,
                 headers={"Content-Type": "text/plain"},
             ).raise_for_status()
-            print(f"Browser [{module_id}]: attached the provider error page for review.", flush=True)
+            print(f"Browser [{module_id}]: attached a provider screenshot for review.", flush=True)
 
 
 def serve_module(api, browser, module_id, superseded):
@@ -103,9 +111,12 @@ def serve_module(api, browser, module_id, superseded):
                 url = request["url"]
                 api.post(f"runner/browser/{module_id}/visit", params={"url": url}).raise_for_status()
                 try:
-                    response = visit(page, url, request["method"])
+                    response = visit(
+                        page, url, request["method"],
+                        lambda: upload_evidence(api, page, module_id, "ExpectSecondLoginPage"),
+                    )
                     if response and response.status >= 400 and origin(page.url) == PROVIDER:
-                        upload_error_evidence(api, page, module_id)
+                        upload_evidence(api, page, module_id)
                 except Error as error:
                     print(f"Browser [{module_id}]: {error}", flush=True)
             # Pump Playwright events so SPA navigations and callback requests continue.

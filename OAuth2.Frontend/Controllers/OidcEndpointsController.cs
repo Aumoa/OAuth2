@@ -44,10 +44,19 @@ public sealed class OidcEndpointsController(
                 "client_secret_basic",
                 "client_secret_post"
             },
-            ["prompt_values_supported"] = new[] { OidcAuthorizationPolicy.ConsentPrompt },
+            ["prompt_values_supported"] = new[]
+            {
+                OidcAuthorizationPolicy.ConsentPrompt,
+                OidcAuthorizationPolicy.LoginPrompt,
+                OidcAuthorizationPolicy.NonePrompt
+            },
             ["code_challenge_methods_supported"] = new[] { "S256" },
+            ["request_parameter_supported"] = true,
+            ["request_uri_parameter_supported"] = false,
+            ["claims_parameter_supported"] = true,
             ["scopes_supported"] = OidcScopePolicy.SupportedScopes,
-            ["claims_supported"] = OidcClaimPolicy.ClaimNames
+            ["acr_values_supported"] = new[] { OidcClaimPolicy.PasswordAuthenticationContext },
+            ["claims_supported"] = OidcClaimPolicy.ClaimNames.Append("acr").ToArray()
         });
     }
 
@@ -114,7 +123,7 @@ public sealed class OidcEndpointsController(
 
         if (string.IsNullOrWhiteSpace(code)
             || string.IsNullOrWhiteSpace(redirectUri)
-            || string.IsNullOrWhiteSpace(codeVerifier))
+            || (codeVerifier is null && Request.Form.ContainsKey("code_verifier")))
         {
             return BadRequest(new { error = "invalid_request" });
         }
@@ -186,16 +195,35 @@ public sealed class OidcEndpointsController(
     {
         var authorization = Request.Headers.Authorization.ToString();
         const string BearerPrefix = "Bearer ";
-        if (!authorization.StartsWith(BearerPrefix, StringComparison.OrdinalIgnoreCase)
-            || string.IsNullOrWhiteSpace(authorization[BearerPrefix.Length..])
-            || authorization[BearerPrefix.Length..].Contains(' '))
+        string? accessToken = null;
+        if (HttpMethods.IsPost(Request.Method) && Request.HasFormContentType
+            && Request.ContentType!.StartsWith("application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase))
+        {
+            var form = await Request.ReadFormAsync(cancellationToken);
+            if (form.TryGetValue("access_token", out var tokens))
+            {
+                if (tokens.Count != 1 || !string.IsNullOrEmpty(authorization))
+                {
+                    return BadRequest(new { error = "invalid_request" });
+                }
+
+                accessToken = tokens[0];
+            }
+        }
+
+        if (authorization.StartsWith(BearerPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            accessToken = authorization[BearerPrefix.Length..];
+        }
+
+        if (string.IsNullOrWhiteSpace(accessToken) || accessToken.Any(char.IsWhiteSpace))
         {
             Response.Headers.WWWAuthenticate = "Bearer error=\"invalid_token\"";
             return Unauthorized(new { error = "invalid_token" });
         }
 
         var response = await backend.GetOidcUserInfoAsync(
-            authorization[BearerPrefix.Length..],
+            accessToken,
             cancellationToken);
         if ((int)response.StatusCode == StatusCodes.Status401Unauthorized)
         {

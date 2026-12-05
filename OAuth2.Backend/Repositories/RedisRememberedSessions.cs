@@ -14,6 +14,14 @@ internal sealed class RedisRememberedSessions(
     IOptions<RememberedSessionOptions> options) : IRememberedSessions
 {
     private const string KeyPrefix = "oauth2:remembered_session:";
+    private const string ScopeSuffix = ":scopes";
+    private const string SaveScopeScript = """
+        local ttl = redis.call('PTTL', KEYS[1])
+        if ttl > 0 then
+            redis.call('HSET', KEYS[2], ARGV[1], ARGV[2])
+            redis.call('PEXPIRE', KEYS[2], ttl)
+        end
+        """;
     private static readonly JsonSerializerOptions s_JsonOptions =
         new(JsonSerializerDefaults.Web);
 
@@ -95,8 +103,27 @@ internal sealed class RedisRememberedSessions(
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
+        var key = CreateKey(token);
         await connection.GetDatabase()
-            .KeyDeleteAsync(CreateKey(token))
+            .KeyDeleteAsync([key, key + ScopeSuffix])
+            .WaitAsync(cancellationToken);
+    }
+
+    public async ValueTask<string?> GetAuthorizedScopeAsync(
+        string token, string clientId, CancellationToken cancellationToken)
+    {
+        var value = await connection.GetDatabase()
+            .HashGetAsync(CreateKey(token) + ScopeSuffix, clientId)
+            .WaitAsync(cancellationToken);
+        return value.IsNull ? null : value.ToString();
+    }
+
+    public async ValueTask SaveAuthorizedScopeAsync(
+        string token, string clientId, string scope, CancellationToken cancellationToken)
+    {
+        var key = CreateKey(token);
+        await connection.GetDatabase()
+            .ScriptEvaluateAsync(SaveScopeScript, [key, key + ScopeSuffix], [clientId, scope])
             .WaitAsync(cancellationToken);
     }
 

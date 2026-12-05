@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using OAuth2.Data;
@@ -24,7 +26,8 @@ public sealed class OidcController(
     IOrganizationMembers organizationMembers,
     OidcTokenIssuer tokenIssuer,
     OidcSigningKey signingKey,
-    IOptions<OAuthOptions> oauthOptions) : ControllerBase
+    IOptions<OAuthOptions> oauthOptions,
+    IOptions<OidcProviderOptions> oidcOptions) : ControllerBase
 {
     [HttpPost("authorization-requests/validation")]
     public async Task<IActionResult> ValidateAuthorizationRequestAsync(
@@ -41,8 +44,7 @@ public sealed class OidcController(
     {
         if (string.IsNullOrWhiteSpace(exchange.Code)
             || string.IsNullOrWhiteSpace(exchange.ClientId)
-            || string.IsNullOrWhiteSpace(exchange.RedirectUri)
-            || string.IsNullOrWhiteSpace(exchange.CodeVerifier))
+            || string.IsNullOrWhiteSpace(exchange.RedirectUri))
         {
             return InvalidGrant();
         }
@@ -56,7 +58,7 @@ public sealed class OidcController(
             return InvalidClient();
         }
 
-        var authorizationCode = await authorizationCodes.PopAsync(
+        var authorizationCode = await authorizationCodes.ReadAsync(
             exchange.Code,
             cancellationToken);
         if (!authorizationCode.HasValue)
@@ -65,13 +67,13 @@ public sealed class OidcController(
         }
 
         var code = authorizationCode.Value;
+        var pkceValid = code.CodeChallenge is null && code.CodeChallengeMethod is null
+            ? application.Application.RequiresSecret && exchange.CodeVerifier is null
+            : Pkce.Validate(exchange.CodeVerifier, code.CodeChallenge, code.CodeChallengeMethod);
         if (string.Equals(code.ClientId, oauthOptions.Value.ClientId, StringComparison.Ordinal)
             || !string.Equals(exchange.ClientId, code.ClientId, StringComparison.Ordinal)
             || !string.Equals(exchange.RedirectUri, code.RedirectUri, StringComparison.Ordinal)
-            || !Pkce.Validate(
-                exchange.CodeVerifier,
-                code.CodeChallenge,
-                code.CodeChallengeMethod))
+            || !pkceValid)
         {
             return InvalidGrant();
         }
@@ -95,7 +97,17 @@ public sealed class OidcController(
                 out var normalizedScope,
                 out _,
                 out _)
-            || !string.Equals(normalizedScope, code.Scope, StringComparison.Ordinal))
+            || !string.Equals(normalizedScope, code.Scope, StringComparison.Ordinal)
+            || !OidcRequestedClaims.TryParse(code.Claims, out var requestedClaims))
+        {
+            return InvalidGrant();
+        }
+
+        var accessTokenId = OidcJwt.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(exchange.Code)));
+        if (!await authorizationCodes.RedeemAsync(
+                exchange.Code, accessTokenId,
+                TimeSpan.FromMinutes(oidcOptions.Value.AccessTokenLifetimeMinutes + 1),
+                cancellationToken))
         {
             return InvalidGrant();
         }
@@ -139,7 +151,10 @@ public sealed class OidcController(
             code.Scope,
             code.AuthTime,
             code.Nonce,
-            refreshToken));
+            refreshToken,
+            accessTokenId,
+            requestedClaims,
+            application.AllowedScopes));
     }
 
     [HttpPost("token/refresh")]
@@ -272,9 +287,11 @@ public sealed class OidcController(
     }
 
     [HttpPost("userinfo")]
-    public IActionResult GetUserInfo([FromBody] OidcAccessTokenRequest request)
+    public async Task<IActionResult> GetUserInfoAsync(
+        [FromBody] OidcAccessTokenRequest request, CancellationToken cancellationToken)
     {
-        return tokenIssuer.TryGetUserInfo(request.Token, out var userInfo)
+        return tokenIssuer.TryGetUserInfo(request.Token, out var userInfo, out var accessTokenId)
+            && !await authorizationCodes.IsAccessTokenRevokedAsync(accessTokenId!, cancellationToken)
             ? Ok(userInfo)
             : Unauthorized(new { error = "invalid_token" });
     }

@@ -15,8 +15,10 @@ export interface AuthorizationRequest {
   state: string;
   nonce?: string | null;
   prompt?: string | null;
-  codeChallenge: string;
-  codeChallengeMethod: string;
+  maxAge?: string | null;
+  claims?: string | null;
+  codeChallenge?: string | null;
+  codeChallengeMethod?: string | null;
 }
 
 export interface LoginResponse {

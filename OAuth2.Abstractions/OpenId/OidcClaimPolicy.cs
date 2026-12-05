@@ -4,6 +4,8 @@ namespace OAuth2.OpenId;
 
 public static class OidcClaimPolicy
 {
+    public const string PasswordAuthenticationContext = "urn:oasis:names:tc:SAML:2.0:ac:classes:Password";
+
     private static readonly IReadOnlyDictionary<string, string[]> s_ClaimsByScope =
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
