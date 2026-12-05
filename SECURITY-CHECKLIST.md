@@ -109,6 +109,17 @@
 
 운영 완료 기준에는 후보 정책 컨트롤러의 실제 집행 확인, 두 서비스의 인증서 및 포트 전환, 운영에서의 정상 호출·차단 증거가 남아 있다. 공유 Redis의 분리와 ACL·TLS 적용은 앞 절의 D1 운영 후속 조치에 포함된다. [격리 검증 스크립트](tests/backend-access/verify.ps1)
 
+#### 운영 집행 canary 및 v1.4.2 후보 · 2026-12-06
+
+운영은 Flannel v0.28.4와 kube-proxy를 사용한다. `liberty-desktopserver`에서 kube-router v2.11.0의 정책 집행 기능만 시작했다. 별도 검증 네임스페이스에서 정책 적용 전 비교 요청이 연결됐다. 정책 적용 후 허용된 요청은 Service와 Pod IP에서 성공했고, 비허용 요청은 두 경로의 TCP 연결 단계에서 차단됐다. 4개 운영 노드 전체 집행기 적용은 승인 대기 중이다. 운영 OAuth2에는 v1.4.1과 기존 HTTP 8080이 적용돼 있다.
+
+후보 소스는 `3f28c1eec954efd1cd180c4bbce70fe65641af0d`다.
+
+- Backend 후보 인덱스 `sha256:5da3bb5658befa1b0b611a2f3309db439c16b9c2e3d5be958b7445586b0114ea`
+- Frontend 후보 인덱스 `sha256:f4ff66e5c7a81c1a6872a7cacaf6c2bb93207105874ad6c0ac841c85d1640efb`
+
+게시한 amd64 후보 이미지로 격리 테스트를 다시 실행했다. 비허용 Pod의 Service·Pod IP TCP 연결, 인증서 미제시·잘못된 신원·미신뢰 CA의 TLS 연결이 모두 차단됐다. 정상 Frontend를 통한 JWKS는 HTTP 200이었고, Backend 재시작 후 TCP probe와 JWKS가 다시 통과했다. 운영 전환과 운영에서의 TLS 거절·대표 클라이언트 세션 검증은 남아 있다.
+
 ## 이 저장소에서 다시 실행하기
 
 - **기능 회귀** — 루트에서 `dotnet test OAuth2.slnx`. 일회용 MySQL 포트를 `OAUTH2_TEST_MYSQL_PORT`, 일회용 Redis 연결 문자열을 `OAUTH2_TEST_REDIS`에 지정한다. 실행 후 통과·실패·건너뜀 수를 모두 기록한다. [MySQL 테스트 조건](OAuth2.Backend.Tests/Repositories/MySqlFactAttribute.cs) · [Redis 테스트 조건](OAuth2.Frontend.Tests/Services/RedisFactAttribute.cs)
