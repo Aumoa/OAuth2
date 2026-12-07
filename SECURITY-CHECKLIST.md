@@ -122,7 +122,7 @@
 
 #### 운영 4노드 적용 · 2026-12-06
 
-**운영 Backend 접근 제한·mTLS 검증 완료 · 대표 클라이언트의 대화형 세션 확인 대기.** kube-router v2.11.0의 정책 집행 기능이 4개 노드에서 Ready였고 Flannel과 kube-proxy도 4개 노드에서 Ready였다. 각 노드의 임시 Service·Pod IP에서 허용 8건 성공, 비허용 8건 차단을 확인한 뒤 구버전 두 Deployment를 내렸다. Backend Service와 TCP probe를 8443으로 바꾸고 Backend→Frontend 순으로 기동했다. 두 Pod 모두 Ready이고 재시작은 0회였다.
+**운영 Backend 접근 제한·mTLS 및 대표 클라이언트 세션 검증 완료.** kube-router v2.11.0의 정책 집행 기능이 4개 노드에서 Ready였고 Flannel과 kube-proxy도 4개 노드에서 Ready였다. 각 노드의 임시 Service·Pod IP에서 허용 8건 성공, 비허용 8건 차단을 확인한 뒤 구버전 두 Deployment를 내렸다. Backend Service와 TCP probe를 8443으로 바꾸고 Backend→Frontend 순으로 기동했다. 두 Pod 모두 Ready이고 재시작은 0회였다.
 
 운영 소스는 `3f28c1eec954efd1cd180c4bbce70fe65641af0d`다.
 
@@ -130,6 +130,8 @@
 - Frontend `sha256:f4ff66e5c7a81c1a6872a7cacaf6c2bb93207105874ad6c0ac841c85d1640efb`
 
 비허용 검증 Pod는 실제 Backend의 Service와 Pod IP 양쪽에서 TCP 연결이 거절됐다. 네트워크상 허용된 검증 Pod는 TCP 연결에 성공했으나 서버의 클라이언트 인증서 요청에 응답할 인증서가 없어 TLS 단계에서 차단됐다. 실제 Frontend를 통한 JWKS, Discovery, 로그인 페이지는 HTTP 200을 반환했다. 기존 등록 7개의 PKCE S256 요청은 로그인으로 HTTP 302 응답을 받았다.
+
+2026-12-08 KST에 대표 클라이언트 Karaoke에서 운영 Accounts 로그인 후 `https://karaoke.libepriv.com/`로 복귀한 것을 확인했다. 새로고침 후에도 로그인 상태와 로그아웃 메뉴가 유지됐다.
 
 ## 이 저장소에서 다시 실행하기
 
