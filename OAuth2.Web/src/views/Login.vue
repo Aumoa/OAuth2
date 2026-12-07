@@ -11,6 +11,7 @@ import Expander from '../core/components/Expander.vue';
 import { Sessions, type RememberedAccount } from '../api/Sessions.ts';
 
 type State = 'loading' | 'invalid' | 'accounts' | 'id' | 'password';
+type PendingConsent = { kind: 'password' } | { kind: 'remembered'; account: RememberedAccount };
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -25,6 +26,7 @@ const failedPictures = ref<Set<string>>(new Set());
 const idInput = ref<InstanceType<typeof FloatingInput> | null>(null);
 const passwordInput = ref<InstanceType<typeof FloatingInput> | null>(null);
 const consentGranted = ref(false);
+const pendingConsent = ref<PendingConsent | null>(null);
 const sessionChanged = ref(false);
 const clientName = ref<string | null>(null);
 
@@ -62,9 +64,7 @@ const authorization = computed<AuthorizationRequest | null>(() => {
   };
 });
 
-const requiresOfflineAccessConsent = computed(() => (
-  authorization.value?.scope.split(/\s+/).includes('offline_access') === true
-));
+const offlineConsentScopes = computed(() => authorization.value?.scope.split(/\s+/).filter(scope => scope !== 'offline_access').join(', '));
 const loginTitle = computed(() => clientName.value === null
   ? t('app.login.loadingTitle')
   : t('app.login.title', { client: clientName.value }));
@@ -129,6 +129,7 @@ async function restartSignInAsync(): Promise<void> {
 }
 
 function requirePassword(account: RememberedAccount): void {
+  clearOfflineConsent();
   errorMessage.value = null;
   id.value = account.id;
   password.value = '';
@@ -151,11 +152,11 @@ function onPictureError(accountKey: string): void {
 
 async function continueWithRememberedAccountAsync(
   account: RememberedAccount,
+  approveOfflineAccess = false,
 ): Promise<void> {
   if (requesting.value
     || sessionChanged.value
-    || authorization.value === null
-    || (requiresOfflineAccessConsent.value && !consentGranted.value)) {
+    || authorization.value === null) {
     return;
   }
 
@@ -167,11 +168,15 @@ async function continueWithRememberedAccountAsync(
   requesting.value = true;
   errorMessage.value = null;
   try {
-    await Sessions.continueWithRememberedAccountAsync(
+    const login = await Sessions.continueWithRememberedAccountAsync(
       account.accountKey,
       authorization.value,
-      consentGranted.value,
+      approveOfflineAccess,
     );
+    if (login.state === 'offlineConsentRequired') {
+      consentGranted.value = false;
+      pendingConsent.value = { kind: 'remembered', account };
+    }
   } catch (error) {
     if (error instanceof HttpStatusCodeError
       && (error.status === 401 || error.status === 404 || error.status === 409)) {
@@ -182,6 +187,30 @@ async function continueWithRememberedAccountAsync(
     }
   } finally {
     requesting.value = false;
+  }
+}
+
+function clearOfflineConsent(): void {
+  pendingConsent.value = null;
+  consentGranted.value = false;
+}
+
+function backFromOfflineConsent(): void {
+  clearOfflineConsent();
+  password.value = '';
+  errorMessage.value = null;
+}
+
+async function confirmOfflineAccessAsync(): Promise<void> {
+  const consent = pendingConsent.value;
+  if (!consent || !consentGranted.value) {
+    return;
+  }
+
+  if (consent.kind === 'password') {
+    await continueAsync(true);
+  } else {
+    await continueWithRememberedAccountAsync(consent.account, true);
   }
 }
 
@@ -210,11 +239,10 @@ async function removeRememberedAccountAsync(
   }
 }
 
-async function continueAsync() {
+async function continueAsync(approveOfflineAccess = false) {
   if (requesting.value
     || sessionChanged.value
-    || authorization.value === null
-    || (requiresOfflineAccessConsent.value && !consentGranted.value)) {
+    || authorization.value === null) {
     return;
   }
 
@@ -250,19 +278,33 @@ async function continueAsync() {
       }
 
       requesting.value = true;
+      errorMessage.value = null;
       try {
-        await Accounts.loginAsync(
+        const login = await Accounts.loginAsync(
           id.value,
           password.value,
           authorization.value,
-          consentGranted.value,
+          approveOfflineAccess,
         );
+        if (login.state === 'offlineConsentRequired') {
+          consentGranted.value = false;
+          pendingConsent.value = { kind: 'password' };
+        } else {
+          password.value = '';
+        }
       } catch (error) {
         if (error instanceof HttpStatusCodeError && error.status === 401) {
-          passwordInput.value?.notifyError(t('app.login.errors.invalidPassword'));
+          if (pendingConsent.value) {
+            backFromOfflineConsent();
+            errorMessage.value = t('app.login.errors.invalidPassword');
+          } else {
+            passwordInput.value?.notifyError(t('app.login.errors.invalidPassword'));
+          }
         } else if (error instanceof HttpStatusCodeError && error.status === 409) {
           sessionChanged.value = true;
           errorMessage.value = t('app.login.errors.sessionChanged');
+        } else if (pendingConsent.value) {
+          errorMessage.value = t('app.login.errors.failed');
         } else {
           passwordInput.value?.notifyError(t('app.login.errors.failed'));
         }
@@ -371,6 +413,11 @@ onMounted(async () => {
   display: block;
   margin-bottom: 2px;
   color: var(--text-h);
+}
+
+.offline-consent small {
+  display: block;
+  overflow-wrap: anywhere;
 }
 
 .error-message {
@@ -518,20 +565,29 @@ button:disabled {
 
 <template>
   <UnauthorizedForm :title="loginTitle">
-    <label
-      v-if="requiresOfflineAccessConsent && state !== 'loading' && state !== 'invalid'"
-      class="offline-consent"
-    >
-      <input v-model="consentGranted" type="checkbox" :disabled="requesting" />
-      <span>
-        <strong>{{ t('app.login.offlineConsentTitle', { client: clientName }) }}</strong>
-        {{ t('app.login.offlineConsentDescription') }}
-      </span>
-    </label>
     <button v-if="sessionChanged" type="button" class="app-button" :disabled="requesting" @click="restartSignInAsync">
       {{ t('app.login.restartSignIn') }}
     </button>
-    <p v-if="state === 'loading'" class="status-message" role="status">
+    <form v-if="pendingConsent" class="content" @submit.prevent="confirmOfflineAccessAsync">
+      <p v-if="errorMessage" class="error-message" role="alert">{{ errorMessage }}</p>
+      <label class="offline-consent">
+        <input v-model="consentGranted" type="checkbox" :disabled="requesting || sessionChanged" />
+        <span>
+          <strong>{{ t('app.login.offlineConsentTitle', { client: clientName }) }}</strong>
+          {{ t('app.login.offlineConsentDescription') }}
+          <small>{{ offlineConsentScopes }}</small>
+        </span>
+      </label>
+      <div class="button-container">
+        <button type="submit" class="app-button accent-button" :disabled="requesting || sessionChanged || !consentGranted">
+          {{ t('app.common.actions.continue') }}
+        </button>
+        <button type="button" class="app-button" :disabled="requesting" @click="backFromOfflineConsent">
+          {{ t('app.common.actions.back') }}
+        </button>
+      </div>
+    </form>
+    <p v-else-if="state === 'loading'" class="status-message" role="status">
       {{ t('app.login.loadingAccounts') }}
     </p>
     <p v-else-if="state === 'invalid'" class="error-message" role="alert">
@@ -550,7 +606,7 @@ button:disabled {
           <button
             type="button"
             class="remembered-account"
-            :disabled="requesting || sessionChanged || (requiresOfflineAccessConsent && !consentGranted)"
+            :disabled="requesting || sessionChanged"
             @click="continueWithRememberedAccountAsync(account)"
           >
             <img
@@ -597,7 +653,7 @@ button:disabled {
         {{ t('app.login.useAnotherAccount') }}
       </button>
     </div>
-    <form v-else class="content" @submit.prevent="continueAsync">
+    <form v-else class="content" @submit.prevent="continueAsync()">
       <p v-if="errorMessage" class="error-message" role="alert">
         {{ errorMessage }}
       </p>
@@ -623,7 +679,7 @@ button:disabled {
         <button
           type="submit"
           class="app-button accent-button"
-          :disabled="requesting || sessionChanged || (requiresOfflineAccessConsent && !consentGranted)"
+          :disabled="requesting || sessionChanged"
         >
           {{ t('app.common.actions.continue') }}
         </button>

@@ -1,3 +1,5 @@
+using System.Data;
+using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
 using Dapper;
@@ -15,11 +17,12 @@ internal sealed class MySqlRefreshTokens(
     private const string TokenMarker = "o2r_";
     private const int PrefixLength = 12;
 
-    public async Task<string> CreateAsync(
+    public async Task<string?> CreateAsync(
         string accountId,
         string clientId,
         string scope,
         long authTime,
+        string? consentVersion,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
@@ -30,17 +33,25 @@ internal sealed class MySqlRefreshTokens(
         var now = DateTime.UtcNow;
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        if (!await IsConsentCurrentAsync(connection, transaction, accountId, clientId, consentVersion, cancellationToken))
+        {
+            return null;
+        }
+
         await InsertAsync(
             connection,
-            null,
+            transaction,
             Guid.NewGuid().ToByteArray(),
             accountId,
             clientId,
             scope,
             authTime,
+            consentVersion,
             token,
             now,
             cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return token;
     }
 
@@ -61,7 +72,7 @@ internal sealed class MySqlRefreshTokens(
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         var row = await FindForUpdateAsync(
             connection,
             transaction,
@@ -69,6 +80,11 @@ internal sealed class MySqlRefreshTokens(
             token,
             cancellationToken);
         if (row is null)
+        {
+            return InvalidGrant();
+        }
+
+        if (!await IsConsentCurrentAsync(connection, transaction, row.AccountId, row.ClientId, row.ConsentVersion, cancellationToken))
         {
             return InvalidGrant();
         }
@@ -107,6 +123,7 @@ internal sealed class MySqlRefreshTokens(
             row.ClientId,
             replacementGrantScope,
             row.AuthTime,
+            row.ConsentVersion,
             replacementToken,
             now,
             cancellationToken);
@@ -179,12 +196,13 @@ internal sealed class MySqlRefreshTokens(
 
     private async Task<long> InsertAsync(
         MySqlConnection connection,
-        System.Data.Common.DbTransaction? transaction,
+        DbTransaction transaction,
         byte[] familyId,
         string accountId,
         string clientId,
         string scope,
         long authTime,
+        string? consentVersion,
         string token,
         DateTime now,
         CancellationToken cancellationToken)
@@ -193,10 +211,10 @@ internal sealed class MySqlRefreshTokens(
         const string INSERT_QUERY = """
             INSERT INTO `oauth_refresh_token`
                 (`family_id`, `account_id`, `client_id`, `scope`, `token_prefix`,
-                 `token_hash`, `auth_time`, `created_at`, `expires_at`)
+                 `token_hash`, `auth_time`, `created_at`, `expires_at`, `consent_version`)
             VALUES
                 (@familyId, @accountId, @clientId, @scope, @prefix,
-                 @hash, @authTime, @now, @expiresAt)
+                 @hash, @authTime, @now, @expiresAt, @consentVersion)
             """;
         var command = new CommandDefinition(
             INSERT_QUERY,
@@ -209,6 +227,7 @@ internal sealed class MySqlRefreshTokens(
                 prefix = token[..PrefixLength],
                 hash,
                 authTime,
+                consentVersion,
                 now,
                 expiresAt = now.AddDays(oidcOptions.Value.RefreshTokenLifetimeDays)
             },
@@ -228,7 +247,7 @@ internal sealed class MySqlRefreshTokens(
 
     private static async Task<RefreshTokenRow?> FindForUpdateAsync(
         MySqlConnection connection,
-        System.Data.Common.DbTransaction transaction,
+        DbTransaction transaction,
         string clientId,
         string token,
         CancellationToken cancellationToken)
@@ -244,7 +263,8 @@ internal sealed class MySqlRefreshTokens(
                 `auth_time` AS `AuthTime`,
                 `expires_at` AS `ExpiresAt`,
                 `consumed_at` AS `ConsumedAt`,
-                `revoked_at` AS `RevokedAt`
+                `revoked_at` AS `RevokedAt`,
+                `consent_version` AS `ConsentVersion`
             FROM `oauth_refresh_token`
             WHERE `client_id` = @clientId
                 AND `token_prefix` = @prefix
@@ -269,9 +289,26 @@ internal sealed class MySqlRefreshTokens(
         return match;
     }
 
+    private static async Task<bool> IsConsentCurrentAsync(MySqlConnection connection, DbTransaction transaction,
+        string accountId, string clientId, string? consentVersion, CancellationToken cancellationToken)
+    {
+        const string query = """
+            SELECT `consent_version` AS `Version`, `revoked_at` AS `RevokedAt`, `legacy_refresh_revoked` AS `LegacyRefreshRevoked`
+            FROM `oauth_grant` WHERE `account_id` = @accountId AND `client_id` = @clientId AND `scope` = @scope
+            FOR SHARE
+            """;
+        var consent = await connection.QuerySingleOrDefaultAsync<ConsentState>(new CommandDefinition(query,
+            new { accountId, clientId, scope = OidcScopePolicy.OfflineAccessScope }, transaction, cancellationToken: cancellationToken));
+
+        // A missing version identifies credentials issued before remembered offline consent was introduced.
+        return consentVersion is null
+            ? consent?.LegacyRefreshRevoked != true
+            : consent is not null && consent.RevokedAt is null && string.Equals(consent.Version, consentVersion, StringComparison.Ordinal);
+    }
+
     private static async Task RevokeFamilyAsync(
         MySqlConnection connection,
-        System.Data.Common.DbTransaction transaction,
+        DbTransaction transaction,
         byte[] familyId,
         DateTime revokedAt,
         CancellationToken cancellationToken)
@@ -326,5 +363,8 @@ internal sealed class MySqlRefreshTokens(
         public DateTime? ConsumedAt { get; init; }
 
         public DateTime? RevokedAt { get; init; }
+        public string? ConsentVersion { get; init; }
     }
+
+    private sealed record ConsentState(string? Version, DateTime? RevokedAt, bool LegacyRefreshRevoked);
 }

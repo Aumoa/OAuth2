@@ -242,6 +242,10 @@ public interface IBackendClient
         string token,
         CancellationToken cancellationToken = default);
 
+    Task<BackendResponse> ListOfflineAccessAsync(string accountId, CancellationToken cancellationToken = default);
+
+    Task<BackendResponse> RevokeOfflineAccessAsync(string accountId, string clientId, CancellationToken cancellationToken = default);
+
     Task<BackendResponse> VerifyEmailAsync(
         EmailVerificationForm form,
         CancellationToken cancellationToken = default);

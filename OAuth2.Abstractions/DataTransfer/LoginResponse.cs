@@ -5,6 +5,7 @@ namespace OAuth2.DataTransfer;
 public static class LoginStates
 {
     public const string Authenticated = "authenticated";
+    public const string OfflineConsentRequired = "offlineConsentRequired";
 
     public const string EmailVerificationRequired = "emailVerificationRequired";
 }

@@ -56,22 +56,28 @@ def visit(page, url, method, capture_login):
         remembered = page.locator(".remembered-account").first
         page.locator("#id, .remembered-account, [role=alert]").first.wait_for()
         consent = page.locator(".offline-consent input")
-        if consent.is_visible():
-            consent.check()
         if remembered.is_visible():
             remembered.click()
             page.wait_for_function(
                 """() => location.pathname !== '/login'
-                    || !!document.querySelector('#password')?.getClientRects().length"""
+                    || !!document.querySelector('#password')?.getClientRects().length
+                    || !!document.querySelector('.offline-consent')"""
             )
         account = page.locator("#id")
         if account.is_visible() and account.get_attribute("readonly") is None:
             account.fill(os.environ["OIDC_TEST_ACCOUNT"])
             page.locator("form button[type=submit]").click()
-        if origin(page.url) == PROVIDER:
+        if origin(page.url) == PROVIDER and urlsplit(page.url).path == "/login" and not consent.is_visible():
             page.locator("#password").wait_for(state="visible")
             capture_login()
             page.locator("#password").fill(os.environ["OIDC_TEST_PASSWORD"])
+            page.locator("form button[type=submit]").click()
+            page.wait_for_function(
+                """() => location.pathname !== '/login'
+                    || !!document.querySelector('.offline-consent, [role=alert]')"""
+            )
+        if consent.is_visible():
+            consent.check()
             page.locator("form button[type=submit]").click()
     if origin(page.url) == SUITE and "/callback" in urlsplit(page.url).path:
         page.locator("#submission_complete").wait_for(state="attached")

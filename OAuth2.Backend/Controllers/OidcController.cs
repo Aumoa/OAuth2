@@ -132,15 +132,16 @@ public sealed class OidcController(
             code.AccountId,
             code.Scope,
             cancellationToken);
-        var refreshToken = OidcScopePolicy.Split(code.Scope)
-            .Contains(OidcScopePolicy.OfflineAccessScope, StringComparer.Ordinal)
-            ? await refreshTokens.CreateAsync(
-                code.AccountId,
-                code.ClientId,
-                code.Scope,
-                code.AuthTime,
-                cancellationToken)
-            : null;
+        string? refreshToken = null;
+        if (OidcScopePolicy.Split(code.Scope).Contains(OidcScopePolicy.OfflineAccessScope, StringComparer.Ordinal))
+        {
+            refreshToken = await refreshTokens.CreateAsync(code.AccountId, code.ClientId, code.Scope, code.AuthTime,
+                code.ConsentVersion, cancellationToken);
+            if (refreshToken is null)
+            {
+                return InvalidGrant();
+            }
+        }
         return Ok(tokenIssuer.Issue(
             account,
             claims,

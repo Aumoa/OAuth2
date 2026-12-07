@@ -14,6 +14,15 @@ export const appMessages = {
         editApplicationFallback: '애플리케이션 편집',
         editApplication: '{name} 편집',
       },
+      offlineAccess: {
+        title: '앱 오프라인 접근',
+        loading: '오프라인 접근을 불러오는 중입니다.',
+        empty: '오프라인 접근을 허용한 앱이 없습니다.',
+        revoke: '권한 철회',
+        confirm: '{client}의 오프라인 접근을 철회할까요? 앱이 다시 오프라인 접근을 요청하면 동의 화면이 표시됩니다.',
+        loadFailed: '오프라인 접근을 불러오지 못했습니다.',
+        revokeFailed: '오프라인 접근을 철회하지 못했습니다.',
+      },
       accountInformation: {
         title: '계정 정보',
         description: '로그인한 계정의 기본 프로필 정보입니다.',
@@ -442,7 +451,7 @@ export const appMessages = {
         useAnotherAccount: '다른 계정으로 계속',
         restartSignIn: '로그인 다시 시작',
         offlineConsentTitle: '{client}의 오프라인 접근을 허용합니다.',
-        offlineConsentDescription: '로그인하지 않은 동안에도 이 애플리케이션이 새 액세스 토큰을 발급받을 수 있습니다. 언제든 애플리케이션에서 권한을 철회할 수 있습니다.',
+        offlineConsentDescription: '로그인하지 않은 동안에도 이 애플리케이션이 새 액세스 토큰을 발급받을 수 있습니다. 계정 정보에서 이 권한을 철회할 수 있습니다.',
         errors: {
           authorizationValidationFailed: '로그인 요청을 확인할 수 없습니다. 요청한 애플리케이션에서 다시 시도해 주세요.',
           idRequired: 'ID를 입력하세요.',
@@ -517,6 +526,15 @@ export const appMessages = {
         newGroup: 'New group',
         editApplicationFallback: 'Edit application',
         editApplication: 'Edit {name}',
+      },
+      offlineAccess: {
+        title: 'App offline access',
+        loading: 'Loading offline access.',
+        empty: 'No apps have offline access.',
+        revoke: 'Revoke access',
+        confirm: 'Revoke offline access for {client}? You will be asked to consent if the app requests it again.',
+        loadFailed: 'Could not load offline access.',
+        revokeFailed: 'Could not revoke offline access.',
       },
       accountInformation: {
         title: 'Account information',
@@ -946,7 +964,7 @@ export const appMessages = {
         useAnotherAccount: 'Use another account',
         restartSignIn: 'Restart sign-in',
         offlineConsentTitle: 'Allow offline access for {client}.',
-        offlineConsentDescription: 'This application can obtain new access tokens while you are signed out. You can revoke access from the application at any time.',
+        offlineConsentDescription: 'This application can obtain new access tokens while you are signed out. You can revoke access in Account information.',
         errors: {
           authorizationValidationFailed: 'The sign-in request could not be verified. Try again from the application that requested it.',
           idRequired: 'Enter your ID.',
@@ -1019,6 +1037,15 @@ export const appMessages = {
         newGroup: '新しいグループ',
         editApplicationFallback: 'アプリケーションを編集',
         editApplication: '{name}を編集',
+      },
+      offlineAccess: {
+        title: 'アプリのオフラインアクセス',
+        loading: 'オフラインアクセスを読み込んでいます。',
+        empty: 'オフラインアクセスを許可したアプリはありません。',
+        revoke: 'アクセスを取り消す',
+        confirm: '{client}のオフラインアクセスを取り消しますか？ アプリが再度要求すると、同意画面が表示されます。',
+        loadFailed: 'オフラインアクセスを読み込めませんでした。',
+        revokeFailed: 'オフラインアクセスを取り消せませんでした。',
       },
       accountInformation: {
         title: 'アカウント情報',
@@ -1431,7 +1458,7 @@ export const appMessages = {
         useAnotherAccount: '別のアカウントを使用',
         restartSignIn: 'ログインをやり直す',
         offlineConsentTitle: '{client}のオフラインアクセスを許可します。',
-        offlineConsentDescription: 'ログアウト中でも、このアプリケーションは新しいアクセストークンを取得できます。アクセス権はいつでもアプリケーションから取り消せます。',
+        offlineConsentDescription: 'ログアウト中でも、このアプリケーションは新しいアクセストークンを取得できます。アクセス権はアカウント情報から取り消せます。',
         errors: {
           authorizationValidationFailed: 'ログイン要求を確認できませんでした。要求元のアプリケーションからもう一度お試しください。',
           idRequired: 'IDを入力してください。',

@@ -83,7 +83,9 @@ public static class OidcAuthorizationPolicy
         var normalizedScopes = new HashSet<string>(
             OidcScopePolicy.Split(normalizedScope),
             StringComparer.Ordinal);
+        // Code issuance checks approval for registered offline access after identifying the account.
         if (normalizedScopes.Contains(OidcScopePolicy.OfflineAccessScope)
+            && !configuration.AllowedScopes.Contains(OidcScopePolicy.OfflineAccessScope, StringComparer.Ordinal)
             && !prompts.Contains(ConsentPrompt, StringComparer.Ordinal))
         {
             normalizedScopes.Remove(OidcScopePolicy.OfflineAccessScope);

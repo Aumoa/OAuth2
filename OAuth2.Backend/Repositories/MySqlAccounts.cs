@@ -15,6 +15,8 @@ internal class MySqlAccounts(
 {
     private sealed class LoginRow
     {
+        public required string Id { get; init; }
+
         public string Password { get; init; } = string.Empty;
 
         public string Sub { get; init; } = string.Empty;
@@ -118,7 +120,7 @@ WHERE `account`.`id` = @id";
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
 
-        const string QUERY = "SELECT `password`, `sub`, `verify_code` AS `VerifyCode` FROM `account` WHERE `id` = @id";
+        const string QUERY = "SELECT `id` AS `Id`, `password`, `sub`, `verify_code` AS `VerifyCode` FROM `account` WHERE `id` = @id";
         var command = new CommandDefinition(QUERY, new { id }, cancellationToken: cancellationToken);
         var account = await connection.QuerySingleOrDefaultAsync<LoginRow>(command);
         if (account is null || !hasher.Verify(password, account.Password))
@@ -126,7 +128,7 @@ WHERE `account`.`id` = @id";
             return null;
         }
 
-        return new AccountLogin(id, account.Sub, string.IsNullOrEmpty(account.VerifyCode));
+        return new AccountLogin(account.Id, account.Sub, string.IsNullOrEmpty(account.VerifyCode));
     }
 
     public async Task<bool> VerifyEmailAsync(

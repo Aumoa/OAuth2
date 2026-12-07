@@ -17,6 +17,7 @@ public sealed class AuthorizationCodesController(
     IOrganizationMembers organizationMembers,
     IAuthorizationCodes authorizationCodes,
     IRememberedSessions rememberedSessions,
+    IOfflineConsents offlineConsents,
     OidcAuthorizationRequestValidator authorizationValidator,
     IOptions<OidcProviderOptions> oidcOptions) : ControllerBase
 {
@@ -44,12 +45,6 @@ public sealed class AuthorizationCodesController(
             return BadRequest(new { error = "login_required" });
         }
 
-        if (RequiresOfflineAccessConsent(validation.NormalizedScope)
-            && !form.ConsentGranted)
-        {
-            return BadRequest(new { error = "consent_required" });
-        }
-
         var login = await accounts.LoginAsync(form.Id, form.Password, cancellationToken);
         if (login is null)
         {
@@ -65,12 +60,22 @@ public sealed class AuthorizationCodesController(
             });
         }
 
+        var requiresOfflineConsent = RequiresOfflineAccessConsent(validation.NormalizedScope);
+        var consentVersion = requiresOfflineConsent
+            ? await ResolveOfflineConsentAsync(login.Id, form.Authorization!, validation.NormalizedScope, form.ConsentGranted, cancellationToken)
+            : null;
+        if (requiresOfflineConsent && consentVersion is null)
+        {
+            return Ok(new LoginResponse { State = LoginStates.OfflineConsentRequired });
+        }
+
         return await CreateAuthenticatedResponseAsync(
             login.Id,
             form.Authorization!,
             validation.NormalizedScope,
             DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             true,
+            consentVersion,
             cancellationToken);
     }
 
@@ -92,12 +97,6 @@ public sealed class AuthorizationCodesController(
             return BadRequest(validation.Error);
         }
 
-        if (RequiresOfflineAccessConsent(validation.NormalizedScope)
-            && !form.ConsentGranted)
-        {
-            return BadRequest(new { error = "consent_required" });
-        }
-
         var rememberedSession = await rememberedSessions.GetAsync(
             form.Token,
             cancellationToken);
@@ -114,34 +113,37 @@ public sealed class AuthorizationCodesController(
             return Conflict(new { error = "reauthentication_required" });
         }
 
-        var authorization = form.Authorization!;
-        if (OidcScopePolicy.Split(authorization.Prompt)
-                .Contains(OidcAuthorizationPolicy.NonePrompt, StringComparer.Ordinal))
+        var account = await accounts.GetAccountAsync(rememberedSession.AccountId, cancellationToken);
+        if (account is null || !string.IsNullOrEmpty(account.VerifyCode) || string.IsNullOrWhiteSpace(account.Id))
         {
-            var previousScope = await rememberedSessions.GetAuthorizedScopeAsync(
-                form.Token, authorization.ClientId!, cancellationToken);
-            if (authorization.Claims is not null || previousScope is null
-                || OidcScopePolicy.Split(validation.NormalizedScope)
-                    .Except(OidcScopePolicy.Split(previousScope), StringComparer.Ordinal).Any())
+            await rememberedSessions.DeleteAsync(form.Token, cancellationToken);
+            return Unauthorized();
+        }
+
+        var authorization = form.Authorization!;
+        var isSilent = OidcScopePolicy.Split(authorization.Prompt).Contains(OidcAuthorizationPolicy.NonePrompt, StringComparer.Ordinal);
+        var requiresOfflineConsent = RequiresOfflineAccessConsent(validation.NormalizedScope);
+        var consentVersion = requiresOfflineConsent
+            ? await ResolveOfflineConsentAsync(account.Id, authorization, validation.NormalizedScope, !isSilent && form.ConsentGranted, cancellationToken)
+            : null;
+        if (isSilent)
+        {
+            var sufficientScope = requiresOfflineConsent
+                ? consentVersion is not null
+                : await HasRememberedScopeAsync(form.Token, authorization.ClientId!, validation.NormalizedScope, cancellationToken);
+            if (authorization.Claims is not null || !sufficientScope)
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new { error = "consent_required" });
             }
+        }
+        else if (requiresOfflineConsent && consentVersion is null)
+        {
+            return Ok(new LoginResponse { State = LoginStates.OfflineConsentRequired });
         }
         else if (validation.NormalizedScope != InternalOidcAuthorization.Scope)
         {
             await rememberedSessions.SaveAuthorizedScopeAsync(
                 form.Token, authorization.ClientId!, validation.NormalizedScope, cancellationToken);
-        }
-
-        var account = await accounts.GetAccountAsync(
-            rememberedSession.AccountId,
-            cancellationToken);
-        if (account is null
-            || !string.IsNullOrEmpty(account.VerifyCode)
-            || string.IsNullOrWhiteSpace(account.Id))
-        {
-            await rememberedSessions.DeleteAsync(form.Token, cancellationToken);
-            return Unauthorized();
         }
 
         return await CreateAuthenticatedResponseAsync(
@@ -150,7 +152,28 @@ public sealed class AuthorizationCodesController(
             validation.NormalizedScope,
             rememberedSession.AuthTime,
             false,
+            consentVersion,
             cancellationToken);
+    }
+
+    private async Task<bool> HasRememberedScopeAsync(string token, string clientId, string scope, CancellationToken cancellationToken)
+    {
+        var previousScope = await rememberedSessions.GetAuthorizedScopeAsync(token, clientId, cancellationToken);
+        return previousScope is not null
+            && !OidcScopePolicy.Split(scope).Except(OidcScopePolicy.Split(previousScope), StringComparer.Ordinal).Any();
+    }
+
+    private Task<string?> ResolveOfflineConsentAsync(string accountId, OidcAuthorizationRequest authorization, string scope,
+        bool consentGranted, CancellationToken cancellationToken)
+    {
+        if (consentGranted)
+        {
+            return offlineConsents.GrantAsync(accountId, authorization.ClientId!, scope, cancellationToken);
+        }
+
+        return OidcScopePolicy.Split(authorization.Prompt).Contains(OidcAuthorizationPolicy.ConsentPrompt, StringComparer.Ordinal)
+            ? Task.FromResult<string?>(null)
+            : offlineConsents.FindVersionAsync(accountId, authorization.ClientId!, scope, cancellationToken);
     }
 
     private async Task<IActionResult> CreateAuthenticatedResponseAsync(
@@ -159,6 +182,7 @@ public sealed class AuthorizationCodesController(
         string normalizedScope,
         long authTime,
         bool createBrowserSession,
+        string? consentVersion,
         CancellationToken cancellationToken)
     {
         var code = await authorizationCodes.PushAsync(
@@ -172,7 +196,8 @@ public sealed class AuthorizationCodesController(
                 authorization.CodeChallengeMethod,
                 authTime,
                 false,
-                authorization.Claims),
+                authorization.Claims,
+                consentVersion),
             cancellationToken);
         var redirectUri = QueryHelpers.AddQueryString(
             authorization.RedirectUri!,

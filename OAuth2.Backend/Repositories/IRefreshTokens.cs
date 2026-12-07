@@ -6,11 +6,12 @@ public interface IRefreshTokens
 
     const int MaxScopeLength = 512;
 
-    Task<string> CreateAsync(
+    Task<string?> CreateAsync(
         string accountId,
         string clientId,
         string scope,
         long authTime,
+        string? consentVersion,
         CancellationToken cancellationToken = default);
 
     Task<RefreshTokenRotationResult> RotateAsync(

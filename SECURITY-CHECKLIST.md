@@ -133,6 +133,16 @@
 
 2026-12-08 KST에 대표 클라이언트 Karaoke에서 운영 Accounts 로그인 후 `https://karaoke.libepriv.com/`로 복귀한 것을 확인했다. 새로고침 후에도 로그인 상태와 로그아웃 메뉴가 유지됐다.
 
+## C4 오프라인 접근 동의 재점검 · 2026-12-08
+
+**개발본 검증 완료 · 운영 적용 대기.** 비밀번호나 기억된 계정으로 본인을 확인한 뒤 계정·앱에 저장된 `offline_access` 승인 범위를 조회한다. 최초 요청, 기존 승인에 없는 범위, 철회 후 요청, 명시적 `prompt=consent`는 확인을 다시 요구한다. `prompt=none`은 현재 승인이 전체 요청 범위를 포함할 때만 오프라인 접근을 허용하며 새 동의를 기록하지 않는다. 일반 인가 요청과 오프라인 접근으로 받은 갱신 토큰의 동작을 구분해 검증했다. [통합 테스트](OAuth2.Backend.Tests/Repositories/OfflineAccessTests.cs)
+
+계정 정보에서 앱별 오프라인 접근을 철회할 수 있다. 철회 전에 발급된 해당 앱의 갱신 토큰과 미교환 오프라인 인가 코드는 철회 뒤와 재동의 뒤 모두 거절된다. 이미 발급된 액세스 토큰은 기존 만료까지 유효할 수 있다. 브라우저의 철회 요청은 현재 세션 계정과 요청 보호 헤더를 검증한다. [철회 경계 테스트](OAuth2.Frontend.Tests/Services/OfflineAccessProxyTests.cs)
+
+격리 MySQL·Redis에서 .NET 테스트 231개가 통과했다. Edge에서 최초 동의, 기억 로그인 시 생략, 범위 확대, `prompt=consent`, 계정 화면의 철회와 갱신 토큰 재발급을 확인했다. 공식 Basic OP는 32 PASSED·3 REVIEW, 실패·경고 0개였으며 `oidcc-refresh-token`도 통과했다.
+
+운영 전환 전에 MySQL 마이그레이션 24를 적용하고 Frontend와 Backend를 함께 전환한다. 기존 갱신 토큰은 현재 정책의 만료 또는 사용자 철회까지 사용할 수 있다. 기존 토큰에서 지속 동의를 추정하지 않으므로 전환 후 첫 오프라인 인가에서 동의를 받을 수 있다. 운영에서 철회를 처리하기 시작한 뒤에는 동의 버전을 검사하지 않는 Backend를 배포하면 철회 상태를 집행할 수 없으므로 호환되는 버전으로 복구한다. [마이그레이션](OAuth2.Backend/SQL/AddOfflineConsentVersion.cs)
+
 ## 이 저장소에서 다시 실행하기
 
 - **기능 회귀** — 루트에서 `dotnet test OAuth2.slnx`. 일회용 MySQL 포트를 `OAUTH2_TEST_MYSQL_PORT`, 일회용 Redis 연결 문자열을 `OAUTH2_TEST_REDIS`에 지정한다. 실행 후 통과·실패·건너뜀 수를 모두 기록한다. [MySQL 테스트 조건](OAuth2.Backend.Tests/Repositories/MySqlFactAttribute.cs) · [Redis 테스트 조건](OAuth2.Frontend.Tests/Services/RedisFactAttribute.cs)

@@ -128,6 +128,7 @@ static IServiceCollection Configure(IServiceCollection s, IConfiguration config)
     s.AddScoped<IApplicationRoles, MySqlApplicationRoles>();
     s.AddScoped<IApplicationSecrets, MySqlApplicationSecrets>();
     s.AddScoped<IRefreshTokens, MySqlRefreshTokens>();
+    s.AddScoped<IOfflineConsents, MySqlOfflineConsents>();
     s.AddScoped<IOrganizations, MySqlOrganizations>();
     s.AddScoped<IOrganizationMembers, MySqlOrganizationMembers>();
     s.AddScoped<IOrganizationGroups, MySqlOrganizationGroups>();

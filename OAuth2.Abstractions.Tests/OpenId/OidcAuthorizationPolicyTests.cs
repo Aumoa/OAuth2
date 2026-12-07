@@ -127,8 +127,10 @@ public sealed class OidcAuthorizationPolicyTests
         Assert.Null(error);
     }
 
-    [Fact]
-    public void TryValidateRegisteredApplication_IgnoresOfflineAccessWithoutConsentPrompt()
+    [Theory]
+    [InlineData(true, "openid profile offline_access")]
+    [InlineData(false, "openid profile")]
+    public void TryValidateRegisteredApplication_PreservesOfflineAccessForRegisteredClients(bool offlineAccessAllowed, string expectedScope)
     {
         var request = CreateRequest() with
         {
@@ -136,7 +138,7 @@ public sealed class OidcAuthorizationPolicyTests
         };
         var application = CreateApplication() with
         {
-            AllowedScopes = ["openid", "profile", "email", "offline_access"]
+            AllowedScopes = offlineAccessAllowed ? ["openid", "profile", "email", "offline_access"] : ["openid", "profile", "email"]
         };
 
         var result = OidcAuthorizationPolicy.TryValidateRegisteredApplication(
@@ -147,7 +149,7 @@ public sealed class OidcAuthorizationPolicyTests
             out _);
 
         Assert.True(result);
-        Assert.Equal("openid profile", scope);
+        Assert.Equal(expectedScope, scope);
         Assert.Null(error);
     }
 

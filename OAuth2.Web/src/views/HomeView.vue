@@ -6,6 +6,7 @@ import {
   type AccountProfile,
   type AccountProfileClaim,
 } from '../api/accounts.ts';
+import OfflineAccessPanel from '../components/OfflineAccessPanel.vue';
 import ProfileImageEditor from '../components/ProfileImageEditor.vue';
 import Dialog from '../core/components/Dialog.vue';
 import Avatar from '../shared/oauth2/components/Avatar.vue';
@@ -865,6 +866,8 @@ onMounted(loadProfileAsync);
         </div>
       </dl>
     </article>
+
+    <OfflineAccessPanel v-if="auth.user" :key="auth.user.sub" />
 
     <Dialog
       :is-open="isProfileDialogOpen"

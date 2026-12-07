@@ -42,7 +42,7 @@ internal sealed class RedisAuthorizationCodes(
     private static readonly RedisValue[] s_BodyFields =
     [
         "account_id", "client_id", "scope", "redirect_uri", "nonce", "code_challenge",
-        "code_challenge_method", "auth_time", "create_remembered_session", "claims"
+        "code_challenge_method", "auth_time", "create_remembered_session", "claims", "consent_version"
     ];
 
     public async ValueTask<string> PushAsync(
@@ -62,7 +62,8 @@ internal sealed class RedisAuthorizationCodes(
             new("code_challenge_method", body.CodeChallengeMethod ?? string.Empty),
             new("auth_time", body.AuthTime.ToString(CultureInfo.InvariantCulture)),
             new("create_remembered_session", body.CreateRememberedSession ? "1" : "0"),
-            new("claims", body.Claims ?? string.Empty)
+            new("claims", body.Claims ?? string.Empty),
+            new("consent_version", body.ConsentVersion ?? string.Empty)
         ];
 
         var database = connection.GetDatabase();
@@ -147,7 +148,8 @@ internal sealed class RedisAuthorizationCodes(
             EmptyToNull(codeChallengeMethod),
             authTime,
             string.Equals(createRememberedSessionValue, "1", StringComparison.Ordinal),
-            EmptyToNull(Read(values[9])));
+            EmptyToNull(Read(values[9])),
+            EmptyToNull(Read(values[10])));
     }
 
     private static string? Read(RedisValue value)

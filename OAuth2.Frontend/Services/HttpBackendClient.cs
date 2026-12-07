@@ -826,6 +826,19 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
             response.Content.Headers.ContentType?.ToString());
     }
 
+    public async Task<BackendResponse> ListOfflineAccessAsync(string accountId, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.GetAsync($"/api/v1/offline-access?accountId={Uri.EscapeDataString(accountId)}", cancellationToken);
+        return await ToBackendResponseAsync(response, cancellationToken);
+    }
+
+    public async Task<BackendResponse> RevokeOfflineAccessAsync(string accountId, string clientId, CancellationToken cancellationToken = default)
+    {
+        var uri = $"/api/v1/offline-access?accountId={Uri.EscapeDataString(accountId)}&clientId={Uri.EscapeDataString(clientId)}";
+        using var response = await http.DeleteAsync(uri, cancellationToken);
+        return await ToBackendResponseAsync(response, cancellationToken);
+    }
+
     private async Task<BackendResponse> SendAsync<T>(
         HttpMethod method,
         string requestUri,

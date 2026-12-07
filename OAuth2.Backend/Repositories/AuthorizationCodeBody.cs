@@ -10,4 +10,5 @@ public readonly record struct AuthorizationCodeBody(
     string? CodeChallengeMethod,
     long AuthTime,
     bool CreateRememberedSession,
-    string? Claims = null);
+    string? Claims = null,
+    string? ConsentVersion = null);

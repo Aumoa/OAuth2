@@ -56,6 +56,10 @@ export class Sessions {
     }
 
     const login = await response.json() as LoginResponse;
+    if (login.state === 'offlineConsentRequired') {
+      return login;
+    }
+
     if (login.state !== 'authenticated') {
       throw new Error('Remembered sign-in response is invalid.');
     }

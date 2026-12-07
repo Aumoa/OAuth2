@@ -30,6 +30,7 @@ public class Scripts : IScripts
         yield return new AddAccountProfileImage();
         yield return new AddApplicationRoles();
         yield return new AddOrganizationSubjects();
+        yield return new AddOfflineConsentVersion();
     }
 
     private class Init : IScript
