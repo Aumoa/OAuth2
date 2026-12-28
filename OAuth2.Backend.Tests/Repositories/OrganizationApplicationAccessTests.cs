@@ -70,6 +70,27 @@ public sealed class OrganizationApplicationAccessTests
                 var member = new { accountId = "carol" };
 
                 await ExpectAsync(http.PutAsJsonAsync(path + Query(manager), config), HttpStatusCode.NoContent);
+
+                var settings = "/api/v1/applications" + Query(manager) + "&clientId=" + Uri.EscapeDataString(appId);
+                var mapping = new { groupClaimMapping = new { format = "path", selectors = new[] { "/org" } } };
+                await ExpectAsync(http.PatchAsJsonAsync(settings, mapping), HttpStatusCode.BadRequest);
+                var newRedirects = new[] { "https://rp.example.test/updated" };
+                var newScopes = new[] { "openid", "groups" };
+                await Task.WhenAll(
+                    ExpectAsync(http.PatchAsJsonAsync(settings, new { redirectUris = newRedirects }), HttpStatusCode.NoContent),
+                    ExpectAsync(http.PatchAsJsonAsync(settings, new { allowedScopes = newScopes }), HttpStatusCode.NoContent));
+                await ExpectAsync(http.PatchAsJsonAsync(settings, mapping), HttpStatusCode.NoContent);
+                var patched = (await http.GetFromJsonAsync<ApplicationDetails>(settings))!;
+                Assert.Equal(newRedirects, patched.RedirectUris);
+                Assert.Equal(newScopes, patched.AllowedScopes);
+                Assert.Equal("path", patched.GroupClaimMapping!.Format);
+                await ExpectAsync(http.PatchAsJsonAsync(settings, new { clearGroupClaimMapping = true }), HttpStatusCode.NoContent);
+                var reset = (await http.GetFromJsonAsync<ApplicationDetails>(settings))!;
+                Assert.Equal("dash", reset.GroupClaimMapping!.Format);
+                Assert.Equal(newRedirects, reset.RedirectUris);
+                Assert.Equal(newScopes, reset.AllowedScopes);
+                await ExpectAsync(http.PutAsJsonAsync(path + Query(manager), config), HttpStatusCode.NoContent);
+
                 await ExpectAsync(http.PostAsJsonAsync(roles + Query(manager), role), HttpStatusCode.Created);
                 await ExpectAsync(http.PostAsJsonAsync(members + Query(manager), member), HttpStatusCode.NoContent);
                 using var created = await http.PostAsync(secrets + Query(manager), null);
@@ -98,6 +119,9 @@ public sealed class OrganizationApplicationAccessTests
                         redirectUris = new[] { "https://other.example.test/callback" },
                         allowedScopes = new[] { "openid", "email" }
                     }), HttpStatusCode.Forbidden);
+                    await ExpectAsync(http.PatchAsJsonAsync(
+                        "/api/v1/applications" + query + "&clientId=" + Uri.EscapeDataString(appId),
+                        new { redirectUris = newRedirects }), HttpStatusCode.Forbidden);
                     await ExpectAsync(http.PostAsync(secrets + query, null), HttpStatusCode.Forbidden);
                     await ExpectAsync(http.DeleteAsync(secretPath + query), HttpStatusCode.Forbidden);
                     await ExpectAsync(http.PostAsJsonAsync(roles + query, new { id = "other", name = "Other" }), HttpStatusCode.Forbidden);

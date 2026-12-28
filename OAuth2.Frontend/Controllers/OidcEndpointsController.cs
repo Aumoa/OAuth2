@@ -54,8 +54,8 @@ public sealed class OidcEndpointsController(
             ["request_parameter_supported"] = true,
             ["request_uri_parameter_supported"] = false,
             ["claims_parameter_supported"] = true,
-            ["scopes_supported"] = McpProfileAuthorization.IsEnabled(options.Value)
-                ? OidcScopePolicy.SupportedScopes.Concat([McpProfileAuthorization.ReadScope, McpProfileAuthorization.WriteScope]).ToArray()
+            ["scopes_supported"] = McpAuthorization.IsEnabled(options.Value)
+                ? OidcScopePolicy.SupportedScopes.Concat(McpAuthorization.ToolScopes).ToArray()
                 : OidcScopePolicy.SupportedScopes,
             ["acr_values_supported"] = new[] { OidcClaimPolicy.PasswordAuthenticationContext },
             ["claims_supported"] = OidcClaimPolicy.ClaimNames.Append("acr").ToArray()

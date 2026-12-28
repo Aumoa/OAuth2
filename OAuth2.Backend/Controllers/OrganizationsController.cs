@@ -159,6 +159,15 @@ public sealed class OrganizationsController(
         return MutationResult(status);
     }
 
+    [HttpPut("{id}/members")]
+    public Task<IActionResult> UpdateMemberByAccountIdAsync(
+        [FromRoute] string id,
+        [FromQuery] string memberAccountId,
+        [FromQuery] string accountId,
+        [FromBody] UpdateOrganizationMemberForm form,
+        CancellationToken cancellationToken) =>
+        UpdateMemberAsync(id, memberAccountId, accountId, form, cancellationToken);
+
     [HttpPut("{id}/members/{memberAccountId}")]
     public async Task<IActionResult> UpdateMemberAsync(
         [FromRoute] string id,
@@ -187,6 +196,14 @@ public sealed class OrganizationsController(
             cancellationToken);
         return MutationResult(status);
     }
+
+    [HttpDelete("{id}/members")]
+    public Task<IActionResult> DeleteMemberByAccountIdAsync(
+        [FromRoute] string id,
+        [FromQuery] string memberAccountId,
+        [FromQuery] string accountId,
+        CancellationToken cancellationToken) =>
+        DeleteMemberAsync(id, memberAccountId, accountId, cancellationToken);
 
     [HttpDelete("{id}/members/{memberAccountId}")]
     public async Task<IActionResult> DeleteMemberAsync(

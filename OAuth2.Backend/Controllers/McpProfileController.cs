@@ -24,7 +24,7 @@ public sealed class McpProfileController(
         [FromBody] OidcAccessTokenRequest request, CancellationToken cancellationToken)
     {
         var configuration = options.Value;
-        if (!McpProfileAuthorization.IsEnabled(configuration))
+        if (!McpAuthorization.IsEnabled(configuration))
         {
             return NotFound();
         }
@@ -48,7 +48,7 @@ public sealed class McpProfileController(
     public async Task<IActionResult> UpdateNicknameAsync(
         [FromQuery] string accountId, [FromBody] string nickname, CancellationToken cancellationToken)
     {
-        if (!McpProfileAuthorization.IsEnabled(options.Value))
+        if (!McpAuthorization.IsEnabled(options.Value))
         {
             return NotFound();
         }
@@ -58,6 +58,23 @@ public sealed class McpProfileController(
         }
 
         var result = await profiles.UpdateNicknameAsync(accountId, nickname, cancellationToken);
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    [HttpPatch]
+    public async Task<IActionResult> PatchAsync(
+        [FromQuery] string accountId, [FromBody] PatchAccountProfileForm form, CancellationToken cancellationToken)
+    {
+        if (!McpAuthorization.IsEnabled(options.Value))
+        {
+            return NotFound();
+        }
+        if (!form.Verify(out var error))
+        {
+            return BadRequest(error);
+        }
+
+        var result = await profiles.PatchAsync(accountId, form, cancellationToken);
         return result is null ? NotFound() : Ok(result);
     }
 

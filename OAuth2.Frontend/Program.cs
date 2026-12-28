@@ -18,7 +18,7 @@ using var tlsCertificates = builder.Environment.IsDevelopment() && !tls.Exists()
 Configure(builder.Services, builder.Configuration, tlsCertificates);
 builder.Services.AddControllers();
 var openId = builder.Configuration.GetRequiredSection("OpenId").Get<OidcProviderOptions>()!;
-if (McpProfileAuthorization.IsEnabled(openId))
+if (McpAuthorization.IsEnabled(openId))
 {
     builder.Services.AddSsoMcp();
 }
@@ -47,7 +47,7 @@ app.UseResponseCompression();
 app.UseDefaultFiles();
 app.UseStaticFiles(CreateStaticFileOptions());
 
-if (McpProfileAuthorization.IsEnabled(openId))
+if (McpAuthorization.IsEnabled(openId))
 {
     app.UseSsoMcpOriginValidation(openId);
     app.UseAuthentication();
@@ -55,7 +55,7 @@ if (McpProfileAuthorization.IsEnabled(openId))
 app.UseAuthorization();
 
 app.MapControllers();
-if (McpProfileAuthorization.IsEnabled(openId))
+if (McpAuthorization.IsEnabled(openId))
 {
     app.UseSsoMcpScopeChallenge(openId);
     app.MapSsoMcp(openId);
@@ -94,7 +94,8 @@ static void MapSpaFallback(WebApplication app)
         "/revoke",
         "/userinfo",
         "/jwks",
-        McpProfileAuthorization.ResourcePath
+        McpAuthorization.ResourcePath,
+        McpSecretRequests.BrowserPath
     ];
 
     app.MapFallback(async context =>

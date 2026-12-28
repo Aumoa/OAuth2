@@ -105,11 +105,11 @@ public sealed class OidcTokenIssuer(
         claims = null;
         var configuration = options.Value;
         var issuer = GetIssuer();
-        return McpProfileAuthorization.IsEnabled(configuration)
+        return McpAuthorization.IsEnabled(configuration)
             && signingKey.TryValidate(token, "at+jwt", issuer, DateTimeOffset.UtcNow, out claims)
             && claims is not null
             && TryGetString(claims, "aud", out var audience)
-            && audience == McpProfileAuthorization.Resource(issuer)
+            && audience == McpAuthorization.Resource(issuer)
             && TryGetString(claims, "client_id", out var clientId)
             && clientId == configuration.McpClientId;
     }

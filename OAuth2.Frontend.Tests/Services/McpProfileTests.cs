@@ -29,13 +29,13 @@ public sealed class McpProfileTests
             nameof(IBackendClient.ResolveMcpProfileIdentityAsync) => Task.FromResult(
                 args![0] switch
                 {
-                    "alice" => CreateIdentity("alice", $"{McpProfileAuthorization.ReadScope} {McpProfileAuthorization.WriteScope}"),
-                    "bob" => CreateIdentity("bob", McpProfileAuthorization.ReadScope),
+                    "alice" => CreateIdentity("alice", string.Join(' ', McpAuthorization.ToolScopes)),
+                    "bob" => CreateIdentity("bob", McpAuthorization.ProfileRead),
                     _ => new BackendResponse<McpProfileIdentity>(HttpStatusCode.Unauthorized, null, null, null)
                 }),
             nameof(IBackendClient.GetAccountProfileAsync) => Task.FromResult(
                 new BackendResponse<AccountProfile>(HttpStatusCode.OK, profiles[(string)args![0]!], null, null)),
-            nameof(IBackendClient.UpdateMcpProfileNicknameAsync) => UpdateNickname((string)args![0]!, (string)args[1]!),
+            nameof(IBackendClient.PatchMcpProfileAsync) => PatchProfile((string)args![0]!, (PatchAccountProfileForm)args[1]!),
             _ => throw new InvalidOperationException(method.Name)
         };
 
@@ -56,8 +56,8 @@ public sealed class McpProfileTests
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         using var missing = await http.PostAsync("/mcp", null, cancellation);
         Assert.Equal(HttpStatusCode.Unauthorized, missing.StatusCode);
-        Assert.Contains(McpProfileAuthorization.MetadataPath, missing.Headers.WwwAuthenticate.ToString());
-        using var metadata = await http.GetAsync(McpProfileAuthorization.MetadataPath, cancellation);
+        Assert.Contains(McpAuthorization.MetadataPath, missing.Headers.WwwAuthenticate.ToString());
+        using var metadata = await http.GetAsync(McpAuthorization.MetadataPath, cancellation);
         Assert.Equal(HttpStatusCode.OK, metadata.StatusCode);
         using var originRequest = new HttpRequestMessage(HttpMethod.Post, "/mcp");
         originRequest.Headers.Add("Origin", "https://other.example.test");
@@ -70,7 +70,9 @@ public sealed class McpProfileTests
         var read = Assert.Single(tools, tool => tool.Name == "get_my_profile");
         var write = Assert.Single(tools, tool => tool.Name == "update_my_profile");
         Assert.Empty(read.JsonSchema.GetProperty("properties").EnumerateObject());
-        Assert.Equal("nickname", Assert.Single(write.JsonSchema.GetProperty("properties").EnumerateObject()).Name);
+        Assert.Equal(["claims", "fullName", "nickname"], write.JsonSchema.GetProperty("properties").EnumerateObject().Select(property => property.Name).Order().ToArray());
+        Assert.Equal(36, tools.Count);
+        Assert.All(tools, tool => Assert.False(tool.JsonSchema.GetProperty("properties").TryGetProperty("actorAccountId", out _)));
 
         var initial = await alice.CallToolAsync("get_my_profile", cancellationToken: cancellation);
         Assert.Contains("Alice", JsonSerializer.Serialize(initial.Content));
@@ -90,15 +92,29 @@ public sealed class McpProfileTests
         insufficient.Headers.Add("Mcp-Name", "update_my_profile");
         using var insufficientResponse = await http.SendAsync(insufficient, cancellation);
         Assert.Equal(HttpStatusCode.Forbidden, insufficientResponse.StatusCode);
-        Assert.Contains(McpProfileAuthorization.WriteScope, insufficientResponse.Headers.WwwAuthenticate.ToString());
+        Assert.Contains(McpAuthorization.ProfileWrite, insufficientResponse.Headers.WwwAuthenticate.ToString());
         Assert.Equal("B", profiles["bob"].Nickname);
+
+        using var deniedManagement = new HttpRequestMessage(HttpMethod.Post, "/mcp");
+        deniedManagement.Headers.Add("Authorization", "Bearer bob");
+        deniedManagement.Headers.Add("Mcp-Method", "tools/call");
+        deniedManagement.Headers.Add("Mcp-Name", "create_application_secret");
+        using var managementResponse = await http.SendAsync(deniedManagement, cancellation);
+        Assert.Equal(HttpStatusCode.Forbidden, managementResponse.StatusCode);
+        Assert.Contains(McpAuthorization.SecretsWrite, managementResponse.Headers.WwwAuthenticate.ToString());
 
         static BackendResponse<McpProfileIdentity> CreateIdentity(string id, string scopes) =>
             new(HttpStatusCode.OK, new(id, $"openid {scopes}"), null, null);
 
-        Task<BackendResponse<AccountProfile>> UpdateNickname(string id, string nickname)
+        Task<BackendResponse<AccountProfile>> PatchProfile(string id, PatchAccountProfileForm form)
         {
-            var profile = profiles[id] with { Nickname = nickname };
+            var current = profiles[id];
+            var profile = current with
+            {
+                Nickname = form.Nickname ?? current.Nickname,
+                FullName = form.FullName ?? current.FullName,
+                Claims = form.Claims ?? current.Claims
+            };
             profiles[id] = profile;
             return Task.FromResult(new BackendResponse<AccountProfile>(HttpStatusCode.OK, profile, null, null));
         }

@@ -94,21 +94,49 @@ Profile scopes grant claims through UserInfo. Use the `claims` parameter to
 request specific ID token claims within the application's allowed scopes.
 The ID token's `acr` describes the password authentication behind the session.
 
-## MCP profile management
+## MCP SSO management
 
 Set `OpenId__McpClientId` on both Frontend and Backend to the ID of a
 registered MCP client. Use a dedicated application with its registered HTTPS
 or loopback HTTP callback. Configure the MCP client to connect over Streamable
 HTTP to `<issuer>/mcp` using its registered client ID. The Frontend serves
 protected resource metadata at `/.well-known/oauth-protected-resource/mcp`.
-Route both paths to the Frontend through the public proxy.
+Route both paths and `/mcp-secret-requests/{id}` to the Frontend through the
+public proxy.
 
 The client sends the exact `<issuer>/mcp` URL as `resource` at both authorization
-and code exchange. Use Authorization Code with PKCE S256 and request `openid`
-with `mcp:profile:read` for `get_my_profile` or `mcp:profile:write` for
-`update_my_profile`. The user approves the requested access on the login
-screen. `update_my_profile` accepts a `nickname` string. An empty string
-clears the nickname.
+and code exchange. Use Authorization Code with PKCE S256. Request `openid`
+and the read or write scopes for the tools the user needs. The user approves
+those scopes on the login screen. The backend checks the account's current
+ownership and organization role for each operation.
+
+| Scope prefix | Read tools | Write tools |
+| --- | --- | --- |
+| `mcp:profile` | `get_my_profile`, `get_my_profile_image` | `update_my_profile`, `update_my_profile_image`, `delete_my_profile_image` |
+| `mcp:applications` | `list_applications`, `get_application`, `list_application_roles`, `list_application_role_members` | `create_application`, `update_application`, `delete_application`, `create_application_role`, `delete_application_role`, `add_application_role_member`, `remove_application_role_member` |
+| `mcp:organizations` | `list_my_organizations`, `get_organization`, `list_organization_members`, `list_organization_groups`, `get_organization_group`, `list_organization_group_members` | `create_organization`, `delete_organization`, `transfer_organization_ownership`, `add_organization_member`, `update_organization_member_role`, `remove_organization_member`, `create_organization_group`, `add_organization_group_member`, `remove_organization_group_member` |
+| `mcp:secrets` | `list_application_secrets` | `create_application_secret`, `revoke_application_secret` |
+| `mcp:offline-access` | `list_my_offline_access` | `revoke_my_offline_access` |
+
+Append `:read` or `:write` to the scope prefix. The scopes are independent.
+For example, a client that reads and updates applications requests
+`openid mcp:applications:read mcp:applications:write`.
+
+`update_my_profile` preserves omitted fields. An empty nickname clears it.
+An empty additional claims list clears those claims. Profile image uploads
+take Base64 image data with its MIME type and the account's existing image
+size limits apply. The Linux Backend runtime needs fontconfig for image processing.
+
+`update_application` can update redirect URIs, allowed scopes, or group claim
+mapping independently. Omit a section to keep it. Use an empty redirect URI
+list to clear it, or `clearGroupClaimMapping: true` to restore the default
+mapping.
+
+`create_application_secret` returns a single-use confirmation URL, valid for
+10 minutes. Open it in the SSO browser session for the same account and select
+**Create secret** to issue and display the value. To rotate a secret, apply and
+verify the new credential before calling `revoke_application_secret` for the
+old one.
 
 ## Application identifiers
 

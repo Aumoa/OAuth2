@@ -321,7 +321,6 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
         GroupClaimMapping? groupClaimMapping,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(redirectUris);
         ArgumentNullException.ThrowIfNull(allowedScopes);
         if (!allowedScopes.Contains(OidcScopePolicy.OpenIdScope, StringComparer.Ordinal))
@@ -329,29 +328,63 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
             throw new ArgumentException("The openid scope is required.", nameof(allowedScopes));
         }
 
-        var hasOrganizationClaimScope = allowedScopes.Contains(
-                OidcScopePolicy.GroupsScope,
-                StringComparer.Ordinal)
-            || allowedScopes.Contains(
-                OidcScopePolicy.OrganizationScope,
-                StringComparer.Ordinal);
-        GroupClaimMapping? normalizedGroupClaimMapping = null;
-        if (groupClaimMapping is not null)
+        if (groupClaimMapping is not null
+            && !allowedScopes.Any(static scope => scope is OidcScopePolicy.GroupsScope or OidcScopePolicy.OrganizationScope))
         {
-            if (!hasOrganizationClaimScope)
-            {
-                throw new ArgumentException(
-                    "A group claim mapping requires the groups or organization scope.",
-                    nameof(groupClaimMapping));
-            }
+            throw new ArgumentException(
+                "A group claim mapping requires the groups or organization scope.",
+                nameof(groupClaimMapping));
+        }
 
-            if (!GroupClaimMappingPolicy.TryNormalize(
-                    groupClaimMapping,
-                    out normalizedGroupClaimMapping,
-                    out var mappingError))
-            {
-                throw new ArgumentException(mappingError, nameof(groupClaimMapping));
-            }
+        var status = await WriteApplicationSettingsAsync(
+            id, actor, redirectUris, allowedScopes, groupClaimMapping, replaceGroupClaimMapping: true, cancellationToken);
+        return status switch
+        {
+            ApplicationSettingsPatchStatus.Updated => true,
+            ApplicationSettingsPatchStatus.NotFound => false,
+            ApplicationSettingsPatchStatus.RedirectUriUnsupportedForApplicationType => throw new ArgumentException(
+                "A redirect URI is not valid for the application type.", nameof(redirectUris)),
+            _ => throw new InvalidOperationException($"Unexpected application settings update status: {status}")
+        };
+    }
+
+    public Task<ApplicationSettingsPatchStatus> PatchApplicationAsync(
+        string id,
+        ApplicationActor actor,
+        PatchApplicationForm form,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(form);
+        if (!form.Verify(out var error))
+        {
+            throw new ArgumentException(error, nameof(form));
+        }
+
+        return WriteApplicationSettingsAsync(
+            id,
+            actor,
+            form.RedirectUris?.Select(static value => value.Trim()).ToArray(),
+            form.AllowedScopes?.Select(static value => value.Trim()).ToArray(),
+            form.GroupClaimMapping,
+            form.GroupClaimMapping is not null || form.ClearGroupClaimMapping,
+            cancellationToken);
+    }
+
+    private async Task<ApplicationSettingsPatchStatus> WriteApplicationSettingsAsync(
+        string id,
+        ApplicationActor actor,
+        IReadOnlyCollection<string>? redirectUris,
+        IReadOnlyCollection<string>? allowedScopes,
+        GroupClaimMapping? groupClaimMapping,
+        bool replaceGroupClaimMapping,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        GroupClaimMapping? normalizedGroupClaimMapping = null;
+        if (groupClaimMapping is not null
+            && !GroupClaimMappingPolicy.TryNormalize(groupClaimMapping, out normalizedGroupClaimMapping, out var error))
+        {
+            throw new ArgumentException(error, nameof(groupClaimMapping));
         }
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
@@ -368,52 +401,66 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
         var applicationType = await connection.QuerySingleOrDefaultAsync<string>(command);
         if (applicationType is null)
         {
-            return false;
+            return ApplicationSettingsPatchStatus.NotFound;
         }
 
-        if (redirectUris.Any(value =>
+        if (redirectUris is not null && redirectUris.Any(value =>
             !OidcRedirectUriPolicy.IsValidRegistration(value, applicationType)))
         {
-            throw new ArgumentException(
-                "A redirect URI is not valid for the application type.",
-                nameof(redirectUris));
+            return ApplicationSettingsPatchStatus.RedirectUriUnsupportedForApplicationType;
+        }
+
+        if (normalizedGroupClaimMapping is not null && allowedScopes is null)
+        {
+            const string SCOPES_QUERY = """
+                SELECT `value` FROM `client_claim`
+                WHERE `client_id` = @id AND `name` = @name AND `removed_at` IS NULL
+                FOR UPDATE
+                """;
+            command = new CommandDefinition(
+                SCOPES_QUERY, new { id, name = ScopeClaimName }, transaction, cancellationToken: cancellationToken);
+            var currentScopes = await connection.QueryAsync<string>(command);
+            if (!currentScopes.Any(static scope => scope is OidcScopePolicy.GroupsScope or OidcScopePolicy.OrganizationScope))
+            {
+                return ApplicationSettingsPatchStatus.GroupClaimScopeRequired;
+            }
+        }
+
+        var names = new List<string>();
+        var claims = new List<ApplicationClaim>();
+        if (redirectUris is not null)
+        {
+            names.Add(RedirectUriClaimName);
+            claims.AddRange(redirectUris.Select(value => new ApplicationClaim(id, RedirectUriClaimName, value)));
+        }
+
+        if (allowedScopes is not null)
+        {
+            names.Add(ScopeClaimName);
+            claims.AddRange(allowedScopes.Select(value => new ApplicationClaim(id, ScopeClaimName, value)));
+        }
+
+        if (replaceGroupClaimMapping)
+        {
+            names.Add(GroupClaimFormatClaimName);
+            names.Add(GroupClaimSelectorClaimName);
+            if (normalizedGroupClaimMapping is not null)
+            {
+                claims.Add(new ApplicationClaim(id, GroupClaimFormatClaimName, normalizedGroupClaimMapping.Format));
+                claims.AddRange(normalizedGroupClaimMapping.Selectors.Select(
+                    selector => new ApplicationClaim(id, GroupClaimSelectorClaimName, selector)));
+            }
         }
 
         const string REMOVE_CLAIMS_QUERY = "UPDATE `client_claim` SET `removed_at` = @removedAt WHERE `client_id` = @id AND `name` IN @names AND `removed_at` IS NULL";
         command = new CommandDefinition(
             REMOVE_CLAIMS_QUERY,
-            new
-            {
-                id,
-                names = new[]
-                {
-                    RedirectUriClaimName,
-                    ScopeClaimName,
-                    GroupClaimFormatClaimName,
-                    GroupClaimSelectorClaimName
-                },
-                removedAt = DateTime.UtcNow
-            },
+            new { id, names, removedAt = DateTime.UtcNow },
             transaction,
             cancellationToken: cancellationToken);
         await connection.ExecuteAsync(command);
 
-        var claims = redirectUris
-            .Select(value => new ApplicationClaim(id, RedirectUriClaimName, value))
-            .Concat(allowedScopes.Select(value => new ApplicationClaim(id, ScopeClaimName, value)))
-            .Concat(normalizedGroupClaimMapping is null
-                ? []
-                : new[]
-                    {
-                        new ApplicationClaim(
-                            id,
-                            GroupClaimFormatClaimName,
-                            normalizedGroupClaimMapping.Format)
-                    }
-                    .Concat(normalizedGroupClaimMapping.Selectors.Select(selector =>
-                        new ApplicationClaim(id, GroupClaimSelectorClaimName, selector))))
-            .ToArray();
-        if (claims.Length > 0)
+        if (claims.Count > 0)
         {
             const string ADD_CLAIMS_QUERY = "INSERT INTO `client_claim` (`client_id`, `name`, `value`) VALUES (@ClientId, @Name, @Value)";
             command = new CommandDefinition(
@@ -421,14 +468,14 @@ internal sealed class MySqlApplications(IOptions<MySqlOptions> mysqlOptions) : I
                 claims,
                 transaction,
                 cancellationToken: cancellationToken);
-            if (await connection.ExecuteAsync(command) != claims.Length)
+            if (await connection.ExecuteAsync(command) != claims.Count)
             {
                 throw new InvalidOperationException("Failed to update the application configuration.");
             }
         }
 
         await transaction.CommitAsync(cancellationToken);
-        return true;
+        return ApplicationSettingsPatchStatus.Updated;
     }
 
     private static async Task<string?> GetOwnerOrganizationIdAsync(

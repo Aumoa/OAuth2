@@ -113,9 +113,9 @@ public sealed class OidcTokenIssuerTests
         var account = new Account { Id = "user", Sub = "subject", Name = "User", Email = "user@example.com" };
         var mapping = new GroupClaimMapping { Format = GroupClaimFormats.Dash, Selectors = [] };
         var now = DateTimeOffset.UtcNow;
-        var resource = McpProfileAuthorization.Resource(issuerUrl);
+        var resource = McpAuthorization.Resource(issuerUrl);
         var mcp = issuer.Issue(account, [], [], [], mapping, clientId,
-            $"openid {McpProfileAuthorization.ReadScope}", now.ToUnixTimeSeconds(), null,
+            $"openid {McpAuthorization.ProfileRead}", now.ToUnixTimeSeconds(), null,
             accessTokenAudience: resource);
         var ordinary = issuer.Issue(account, [], [], [], mapping, clientId,
             "openid", now.ToUnixTimeSeconds(), null);
@@ -133,7 +133,7 @@ public sealed class OidcTokenIssuerTests
         var expiredIssuer = new OidcTokenIssuer(signingKey, Microsoft.Extensions.Options.Options.Create(
             options.Value with { AccessTokenLifetimeMinutes = -1 }));
         var expired = expiredIssuer.Issue(account, [], [], [], mapping, clientId,
-            $"openid {McpProfileAuthorization.ReadScope}", now.ToUnixTimeSeconds(), null,
+            $"openid {McpAuthorization.ProfileRead}", now.ToUnixTimeSeconds(), null,
             accessTokenAudience: resource);
         Assert.False(issuer.TryValidateMcpToken(expired.AccessToken, out _));
     }

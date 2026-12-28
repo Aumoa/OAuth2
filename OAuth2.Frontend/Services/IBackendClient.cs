@@ -8,7 +8,7 @@ public interface IBackendClient
 
     Task<BackendResponse<McpProfileIdentity>> ResolveMcpProfileIdentityAsync(string token, CancellationToken cancellationToken);
 
-    Task<BackendResponse<AccountProfile>> UpdateMcpProfileNicknameAsync(string accountId, string nickname, CancellationToken cancellationToken);
+    Task<BackendResponse<AccountProfile>> PatchMcpProfileAsync(string accountId, PatchAccountProfileForm form, CancellationToken cancellationToken);
 
     Task<BackendResponse<AccountProfile>> GetAccountProfileAsync(
         string id,
@@ -191,6 +191,12 @@ public interface IBackendClient
         string actorAccountId,
         string organizationId,
         TransferOrganizationOwnershipForm form,
+        CancellationToken cancellationToken = default);
+
+    Task<BackendResponse> PatchApplicationAsync(
+        ApplicationActor actor,
+        string id,
+        PatchApplicationForm form,
         CancellationToken cancellationToken = default);
 
     Task<BackendResponse> UpdateApplicationAsync(

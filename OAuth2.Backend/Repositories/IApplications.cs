@@ -30,6 +30,12 @@ public interface IApplications
         ApplicationActor actor,
         CancellationToken cancellationToken = default);
 
+    Task<ApplicationSettingsPatchStatus> PatchApplicationAsync(
+        string id,
+        ApplicationActor actor,
+        PatchApplicationForm form,
+        CancellationToken cancellationToken = default);
+
     Task<bool> UpdateApplicationAsync(
         string id,
         ApplicationActor actor,

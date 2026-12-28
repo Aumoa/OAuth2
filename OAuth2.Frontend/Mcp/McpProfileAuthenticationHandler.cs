@@ -20,7 +20,7 @@ internal sealed class McpProfileAuthenticationHandler(
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        if (Request.Path != McpProfileAuthorization.ResourcePath)
+        if (Request.Path != McpAuthorization.ResourcePath)
         {
             return AuthenticateResult.NoResult();
         }
@@ -52,7 +52,7 @@ internal sealed class McpProfileAuthenticationHandler(
         OidcEndpointUris.TryNormalizeIssuer(oidc.Value.Issuer, out var issuer);
         Response.StatusCode = StatusCodes.Status401Unauthorized;
         Response.Headers.WWWAuthenticate =
-            $"Bearer resource_metadata=\"{issuer}{McpProfileAuthorization.MetadataPath}\", scope=\"openid {McpProfileAuthorization.ReadScope}\"";
+            $"Bearer resource_metadata=\"{issuer}{McpAuthorization.MetadataPath}\", scope=\"openid {McpAuthorization.ProfileRead}\"";
         return Task.CompletedTask;
     }
 }

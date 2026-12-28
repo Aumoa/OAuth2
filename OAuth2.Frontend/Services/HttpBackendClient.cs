@@ -31,10 +31,10 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
         SendForValueAsync<OidcAccessTokenRequest, McpProfileIdentity>(
             HttpMethod.Post, "/api/v1/mcp/profile/identity", new() { Token = token }, cancellationToken);
 
-    public Task<BackendResponse<AccountProfile>> UpdateMcpProfileNicknameAsync(
-        string accountId, string nickname, CancellationToken cancellationToken) =>
-        SendForValueAsync<string, AccountProfile>(
-            HttpMethod.Put, $"/api/v1/mcp/profile/nickname?accountId={Uri.EscapeDataString(accountId)}", nickname, cancellationToken);
+    public Task<BackendResponse<AccountProfile>> PatchMcpProfileAsync(
+        string accountId, PatchAccountProfileForm form, CancellationToken cancellationToken) =>
+        SendForValueAsync<PatchAccountProfileForm, AccountProfile>(
+            HttpMethod.Patch, $"/api/v1/mcp/profile?accountId={Uri.EscapeDataString(accountId)}", form, cancellationToken);
 
     public async Task<BackendResponse<AccountProfile>> GetAccountProfileAsync(
         string id,
@@ -301,7 +301,7 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         using var response = await http.DeleteAsync(
-            ApplicationUri(actor, id),
+            ApplicationQueryUri(actor, id),
             cancellationToken);
         return await ToBackendResponseAsync(response, cancellationToken);
     }
@@ -421,7 +421,7 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         using var response = await http.GetAsync(
-            ApplicationUri(actor, id),
+            ApplicationQueryUri(actor, id),
             cancellationToken);
         return await ToBackendResponseAsync(response, cancellationToken);
     }
@@ -596,6 +596,29 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
         return SendAsync(
             HttpMethod.Put,
             $"/api/v1/organizations/{Uri.EscapeDataString(organizationId)}/owner?accountId={Uri.EscapeDataString(actorAccountId)}",
+            form,
+            null,
+            cancellationToken);
+    }
+
+    public Task<BackendResponse> PatchApplicationAsync(
+        ApplicationActor actor,
+        string id,
+        PatchApplicationForm form,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentNullException.ThrowIfNull(form);
+
+        if (!form.Verify(out _))
+        {
+            throw new ArgumentException("Form verification failed.", nameof(form));
+        }
+
+        return SendAsync(
+            HttpMethod.Patch,
+            ApplicationQueryUri(actor, id),
             form,
             null,
             cancellationToken);
@@ -892,33 +915,39 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
             : $"{query}&organizationId={Uri.EscapeDataString(actor.OrganizationId)}";
     }
 
+    private static string ApplicationQueryUri(ApplicationActor actor, string id) =>
+        $"/api/v1/applications?{ApplicationActorQuery(actor)}&clientId={Uri.EscapeDataString(id)}";
+
     private static string ApplicationUri(ApplicationActor actor, string id) =>
         $"/api/v1/applications/{Uri.EscapeDataString(id)}?{ApplicationActorQuery(actor)}";
 
     private static string ApplicationSecretsUri(ApplicationActor actor, string clientId) =>
-        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/secrets?{ApplicationActorQuery(actor)}";
+        $"/api/v1/application-secrets?clientId={Uri.EscapeDataString(clientId)}&{ApplicationActorQuery(actor)}";
 
     private static string ApplicationSecretUri(ApplicationActor actor, string clientId, long secretId) =>
-        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/secrets/{secretId}?{ApplicationActorQuery(actor)}";
+        $"/api/v1/application-secrets/{secretId}?clientId={Uri.EscapeDataString(clientId)}&{ApplicationActorQuery(actor)}";
 
     private static string ApplicationRolesUri(ApplicationActor actor, string clientId) =>
-        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/roles?{ApplicationActorQuery(actor)}";
+        $"/api/v1/application-roles?{ApplicationRolesQuery(actor, clientId)}";
 
     private static string ApplicationRoleUri(ApplicationActor actor, string clientId, string roleId) =>
-        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/roles/{Uri.EscapeDataString(roleId)}?{ApplicationActorQuery(actor)}";
+        $"/api/v1/application-roles?{ApplicationRolesQuery(actor, clientId)}&roleId={Uri.EscapeDataString(roleId)}";
 
     private static string ApplicationRoleMembersUri(
         ApplicationActor actor,
         string clientId,
         string roleId) =>
-        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/roles/{Uri.EscapeDataString(roleId)}/members?{ApplicationActorQuery(actor)}";
+        $"/api/v1/application-roles/members?{ApplicationRolesQuery(actor, clientId)}&roleId={Uri.EscapeDataString(roleId)}";
 
     private static string ApplicationRoleMemberUri(
         ApplicationActor actor,
         string clientId,
         string roleId,
         string accountId) =>
-        $"/api/v1/applications/{Uri.EscapeDataString(clientId)}/roles/{Uri.EscapeDataString(roleId)}/members/{Uri.EscapeDataString(accountId)}?{ApplicationActorQuery(actor)}";
+        $"{ApplicationRoleMembersUri(actor, clientId, roleId)}&memberAccountId={Uri.EscapeDataString(accountId)}";
+
+    private static string ApplicationRolesQuery(ApplicationActor actor, string clientId) =>
+        $"{ApplicationActorQuery(actor)}&clientId={Uri.EscapeDataString(clientId)}";
 
     private static string OrganizationMembersUri(string actorAccountId, string organizationId) =>
         $"/api/v1/organizations/{Uri.EscapeDataString(organizationId)}/members?accountId={Uri.EscapeDataString(actorAccountId)}";
@@ -943,13 +972,13 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
         string organizationId,
         string groupId,
         string accountId) =>
-        $"/api/v1/organizations/{Uri.EscapeDataString(organizationId)}/groups/{Uri.EscapeDataString(groupId)}/members/{Uri.EscapeDataString(accountId)}?accountId={Uri.EscapeDataString(actorAccountId)}";
+        $"{OrganizationGroupMembersUri(actorAccountId, organizationId, groupId)}&memberAccountId={Uri.EscapeDataString(accountId)}";
 
     private static string OrganizationMemberUri(
         string actorAccountId,
         string organizationId,
         string accountId) =>
-        $"/api/v1/organizations/{Uri.EscapeDataString(organizationId)}/members/{Uri.EscapeDataString(accountId)}?accountId={Uri.EscapeDataString(actorAccountId)}";
+        $"{OrganizationMembersUri(actorAccountId, organizationId)}&memberAccountId={Uri.EscapeDataString(accountId)}";
 
     private static async Task<BackendResponse> ToBackendResponseAsync(
         HttpResponseMessage response,

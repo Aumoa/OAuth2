@@ -49,7 +49,7 @@ public sealed class OidcAuthorizationRequestValidator(
             return Invalid("invalid_client");
         }
 
-        var isValid = McpProfileAuthorization.TryValidate(
+        var isValid = McpAuthorization.TryValidate(
             request,
             application,
             oidcOptions.Value,

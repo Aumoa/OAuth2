@@ -76,6 +76,21 @@ public sealed class MySqlAccountProfilesTests
                 SELECT COUNT(*) FROM account_claim
                 WHERE account_id = 'alice' AND name = 'nickname' AND removed_at IS NOT NULL
                 """));
+            var renamed = Assert.IsType<AccountProfile>(await profiles.PatchAsync("alice",
+                new PatchAccountProfileForm { FullName = "  Alice Updated  " }));
+            Assert.Equal("Alice Updated", renamed.FullName);
+            Assert.Null(renamed.Nickname);
+            Assert.Equal(original.Claims.AsEnumerable(), renamed.Claims.AsEnumerable());
+
+            var changedClaims = Assert.IsType<AccountProfile>(await profiles.PatchAsync("alice",
+                new PatchAccountProfileForm
+                {
+                    Claims = [new() { Name = "website", Value = " https://example.test/updated " }]
+                }));
+            Assert.Equal("Alice Updated", changedClaims.FullName);
+            Assert.Null(changedClaims.Nickname);
+            Assert.Equal("https://example.test/updated", Assert.Single(changedClaims.Claims).Value);
+            Assert.Equal("Bobby", (await profiles.GetAsync("bob"))?.Nickname);
             Assert.Null(await profiles.UpdateNicknameAsync("missing", "Nobody"));
             await Assert.ThrowsAsync<ArgumentException>("nickname", () =>
                 profiles.UpdateNicknameAsync("alice", new string('x', UpdateAccountProfileForm.NicknameMaxLength + 1)));

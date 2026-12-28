@@ -49,8 +49,11 @@ public sealed class ApplicationManagementProxyTests
         if (signedIn)
         {
             var uri = Assert.IsType<Uri>(handler.RequestUri);
-            Assert.Equal("/api/v1/applications/portal/roles/editor/members/dan", uri.AbsolutePath);
+            Assert.Equal("/api/v1/application-roles/members", uri.AbsolutePath);
             var parameters = QueryHelpers.ParseQuery(uri.Query);
+            Assert.Equal("portal", parameters["clientId"].ToString());
+            Assert.Equal("editor", parameters["roleId"].ToString());
+            Assert.Equal("dan", parameters["memberAccountId"].ToString());
             Assert.Equal("carol", parameters["actorAccountId"].ToString());
             Assert.Equal("org", parameters["organizationId"].ToString());
             Assert.False(parameters.ContainsKey("ownerId"));

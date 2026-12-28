@@ -17,40 +17,45 @@ public sealed record UpdateAccountProfileForm
 
     public required IReadOnlyList<AccountProfileClaim> Claims { get; init; }
 
-    public bool Verify([NotNullWhen(false)] out string? error)
+    public bool Verify([NotNullWhen(false)] out string? error) =>
+        VerifyFields(FullName, Nickname, Claims, requireAll: true, out error);
+
+    internal static bool VerifyFields(
+        string? fullName, string? nickname, IReadOnlyList<AccountProfileClaim>? claims,
+        bool requireAll, [NotNullWhen(false)] out string? error)
     {
-        if (string.IsNullOrWhiteSpace(FullName))
+        if ((requireAll || fullName is not null) && string.IsNullOrWhiteSpace(fullName))
         {
             error = "body.fullName is missing";
             return false;
         }
 
-        if (FullName.Trim().Length > FullNameMaxLength)
+        if (fullName?.Trim().Length > FullNameMaxLength)
         {
             error = $"body.fullName exceeds {FullNameMaxLength} characters";
             return false;
         }
 
-        if (Nickname?.Trim().Length > NicknameMaxLength)
+        if (nickname?.Trim().Length > NicknameMaxLength)
         {
             error = $"body.nickname exceeds {NicknameMaxLength} characters";
             return false;
         }
 
-        if (Claims is null)
+        if (claims is null)
         {
-            error = "body.claims is missing";
-            return false;
+            error = requireAll ? "body.claims is missing" : null;
+            return !requireAll;
         }
 
-        if (Claims.Count > AccountProfileClaimTypes.Additional.Count)
+        if (claims.Count > AccountProfileClaimTypes.Additional.Count)
         {
             error = $"body.claims exceeds {AccountProfileClaimTypes.Additional.Count} entries";
             return false;
         }
 
         var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var claim in Claims)
+        foreach (var claim in claims)
         {
             if (claim is null || !AccountProfileClaimTypes.IsAdditional(claim.Name))
             {

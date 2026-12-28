@@ -41,8 +41,16 @@ public sealed class ApplicationsController(IApplications applications) : Control
     [HttpGet]
     public async Task<IActionResult> GetOwnedApplicationsAsync(
         [FromQuery] ApplicationActor actor,
+        [FromQuery] string? clientId,
         CancellationToken cancellationToken)
     {
+        if (Request.Query.ContainsKey(nameof(clientId)))
+        {
+            return clientId is null
+                ? BadRequest()
+                : await GetOwnedApplicationAsync(clientId, actor, cancellationToken);
+        }
+
         var ownedApplications = await applications.GetOwnedApplicationsAsync(
             actor,
             cancellationToken);
@@ -113,6 +121,43 @@ public sealed class ApplicationsController(IApplications applications) : Control
             cancellationToken);
         return updated ? NoContent() : NotFound();
     }
+
+    [HttpPatch]
+    public async Task<IActionResult> PatchAsync(
+        [FromQuery] string clientId,
+        [FromQuery] ApplicationActor actor,
+        [FromBody] PatchApplicationForm form,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(clientId))
+        {
+            return BadRequest();
+        }
+
+        if (!form.Verify(out var error))
+        {
+            return BadRequest(error);
+        }
+
+        var status = await applications.PatchApplicationAsync(clientId, actor, form, cancellationToken);
+        return status switch
+        {
+            ApplicationSettingsPatchStatus.Updated => NoContent(),
+            ApplicationSettingsPatchStatus.NotFound => NotFound(),
+            ApplicationSettingsPatchStatus.RedirectUriUnsupportedForApplicationType =>
+                BadRequest("body.redirectUris contains a URI unsupported for the application type"),
+            ApplicationSettingsPatchStatus.GroupClaimScopeRequired =>
+                BadRequest("body.groupClaimMapping requires the groups or organization scope"),
+            _ => throw new InvalidOperationException($"Unexpected application settings patch status: {status}")
+        };
+    }
+
+    [HttpDelete]
+    public Task<IActionResult> DeleteByClientIdAsync(
+        [FromQuery] string clientId,
+        [FromQuery] ApplicationActor actor,
+        CancellationToken cancellationToken) =>
+        DeleteAsync(clientId, actor, cancellationToken);
 
     [HttpDelete("{**id}")]
     public async Task<IActionResult> DeleteAsync(

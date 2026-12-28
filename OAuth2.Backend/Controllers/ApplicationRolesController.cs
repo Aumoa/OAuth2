@@ -11,11 +11,14 @@ namespace OAuth2.Controllers;
 public sealed class ApplicationRolesController(IApplicationRoles applicationRoles) : ControllerBase
 {
     [HttpGet]
+    [HttpGet("/api/v1/application-roles")]
     public async Task<IActionResult> GetAsync(
-        [FromRoute] string clientId,
+        [FromRoute] string? clientId,
+        [FromQuery(Name = "clientId")] string? queryClientId,
         [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
+        clientId ??= queryClientId;
         if (string.IsNullOrWhiteSpace(clientId))
         {
             return BadRequest();
@@ -31,12 +34,15 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
     }
 
     [HttpPost]
+    [HttpPost("/api/v1/application-roles")]
     public async Task<IActionResult> CreateAsync(
-        [FromRoute] string clientId,
+        [FromRoute] string? clientId,
+        [FromQuery(Name = "clientId")] string? queryClientId,
         [FromQuery] ApplicationActor actor,
         [FromBody] CreateApplicationRoleForm form,
         CancellationToken cancellationToken)
     {
+        clientId ??= queryClientId;
         if (string.IsNullOrWhiteSpace(clientId))
         {
             return BadRequest();
@@ -68,12 +74,17 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
     }
 
     [HttpDelete("{roleId}")]
+    [HttpDelete("/api/v1/application-roles")]
     public async Task<IActionResult> DeleteAsync(
-        [FromRoute] string clientId,
-        [FromRoute] string roleId,
+        [FromRoute] string? clientId,
+        [FromQuery(Name = "clientId")] string? queryClientId,
+        [FromRoute] string? roleId,
+        [FromQuery(Name = "roleId")] string? queryRoleId,
         [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
+        clientId ??= queryClientId;
+        roleId ??= queryRoleId;
         if (string.IsNullOrWhiteSpace(clientId)
             || string.IsNullOrWhiteSpace(roleId))
         {
@@ -88,14 +99,19 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
     }
 
     [HttpGet("{roleId}/members")]
+    [HttpGet("/api/v1/application-roles/members")]
     public async Task<IActionResult> GetMembersAsync(
-        [FromRoute] string clientId,
-        [FromRoute] string roleId,
+        [FromRoute] string? clientId,
+        [FromQuery(Name = "clientId")] string? queryClientId,
+        [FromRoute] string? roleId,
+        [FromQuery(Name = "roleId")] string? queryRoleId,
         [FromQuery] ApplicationActor actor,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = ApplicationRoleMemberPage.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
+        clientId ??= queryClientId;
+        roleId ??= queryRoleId;
         if (string.IsNullOrWhiteSpace(clientId)
             || string.IsNullOrWhiteSpace(roleId)
             || page <= 0
@@ -127,13 +143,18 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
     }
 
     [HttpPost("{roleId}/members")]
+    [HttpPost("/api/v1/application-roles/members")]
     public async Task<IActionResult> AddMemberAsync(
-        [FromRoute] string clientId,
-        [FromRoute] string roleId,
+        [FromRoute] string? clientId,
+        [FromQuery(Name = "clientId")] string? queryClientId,
+        [FromRoute] string? roleId,
+        [FromQuery(Name = "roleId")] string? queryRoleId,
         [FromQuery] ApplicationActor actor,
         [FromBody] AddApplicationRoleMemberForm form,
         CancellationToken cancellationToken)
     {
+        clientId ??= queryClientId;
+        roleId ??= queryRoleId;
         if (string.IsNullOrWhiteSpace(clientId)
             || string.IsNullOrWhiteSpace(roleId))
         {
@@ -164,13 +185,20 @@ public sealed class ApplicationRolesController(IApplicationRoles applicationRole
     }
 
     [HttpDelete("{roleId}/members/{accountId}")]
+    [HttpDelete("/api/v1/application-roles/members")]
     public async Task<IActionResult> DeleteMemberAsync(
-        [FromRoute] string clientId,
-        [FromRoute] string roleId,
-        [FromRoute] string accountId,
+        [FromRoute] string? clientId,
+        [FromQuery(Name = "clientId")] string? queryClientId,
+        [FromRoute] string? roleId,
+        [FromQuery(Name = "roleId")] string? queryRoleId,
+        [FromRoute] string? accountId,
+        [FromQuery] string? memberAccountId,
         [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
+        clientId ??= queryClientId;
+        roleId ??= queryRoleId;
+        accountId ??= memberAccountId;
         if (string.IsNullOrWhiteSpace(clientId)
             || string.IsNullOrWhiteSpace(roleId)
             || string.IsNullOrWhiteSpace(accountId))

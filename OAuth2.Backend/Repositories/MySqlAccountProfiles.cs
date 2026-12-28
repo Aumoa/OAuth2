@@ -97,17 +97,25 @@ internal sealed class MySqlAccountProfiles(IOptions<MySqlOptions> mysqlOptions) 
         return CreateProfile(fullName, updatedAt, claimValues);
     }
 
-    public async Task<AccountProfile?> UpdateNicknameAsync(
-        string accountId,
-        string? nickname,
-        CancellationToken cancellationToken = default)
+    public Task<AccountProfile?> UpdateNicknameAsync(
+        string accountId, string? nickname, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
-        nickname = nickname?.Trim();
-        if (nickname?.Length > UpdateAccountProfileForm.NicknameMaxLength)
+        if (nickname?.Trim().Length > UpdateAccountProfileForm.NicknameMaxLength)
         {
             throw new ArgumentException(
                 $"Nickname exceeds {UpdateAccountProfileForm.NicknameMaxLength} characters.", nameof(nickname));
+        }
+        return PatchAsync(accountId, new PatchAccountProfileForm { Nickname = nickname ?? string.Empty }, cancellationToken);
+    }
+
+    public async Task<AccountProfile?> PatchAsync(
+        string accountId, PatchAccountProfileForm form, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        ArgumentNullException.ThrowIfNull(form);
+        if (!form.Verify(out var error))
+        {
+            throw new ArgumentException(error, nameof(form));
         }
 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
@@ -122,16 +130,26 @@ internal sealed class MySqlAccountProfiles(IOptions<MySqlOptions> mysqlOptions) 
 
         var updatedAt = DateTime.UtcNow;
         await connection.ExecuteAsync(new CommandDefinition(
-            "UPDATE `account` SET `updated_at` = @updatedAt WHERE `id` = @accountId",
-            new { accountId, updatedAt },
+            "UPDATE `account` SET `name` = COALESCE(@fullName, `name`), `updated_at` = @updatedAt WHERE `id` = @accountId",
+            new { accountId, fullName = form.FullName?.Trim(), updatedAt },
             transaction,
             cancellationToken: cancellationToken));
 
-        AccountProfileClaim[] nicknameClaims = string.IsNullOrEmpty(nickname)
-            ? []
-            : [new AccountProfileClaim { Name = AccountProfileClaimTypes.Nickname, Value = nickname }];
-        await ReplaceClaimsAsync(connection, transaction, accountId, updatedAt,
-            [AccountProfileClaimTypes.Nickname], nicknameClaims, cancellationToken);
+        if (form.Nickname is not null)
+        {
+            var nickname = form.Nickname.Trim();
+            AccountProfileClaim[] nicknameClaims = nickname.Length == 0
+                ? []
+                : [new AccountProfileClaim { Name = AccountProfileClaimTypes.Nickname, Value = nickname }];
+            await ReplaceClaimsAsync(connection, transaction, accountId, updatedAt,
+                [AccountProfileClaimTypes.Nickname], nicknameClaims, cancellationToken);
+        }
+        if (form.Claims is not null)
+        {
+            var claimValues = form.Claims.Select(claim => claim with { Value = claim.Value.Trim() }).ToArray();
+            await ReplaceClaimsAsync(connection, transaction, accountId, updatedAt,
+                AccountProfileClaimTypes.Additional.ToArray(), claimValues, cancellationToken);
+        }
 
         var profile = await GetProfileAsync(connection, accountId, transaction, cancellationToken);
         await transaction.CommitAsync(cancellationToken);

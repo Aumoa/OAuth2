@@ -8,16 +8,19 @@ namespace OAuth2.Controllers;
 [ApiController]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/v1/applications/{clientId}/secrets")]
+[Route("api/v1/application-secrets")]
 public sealed class ApplicationSecretsController(
     IApplications applications,
     IApplicationSecrets applicationSecrets) : ControllerBase
 {
     [HttpPost]
     public async Task<IActionResult> CreateAsync(
-        [FromRoute] string clientId,
+        [FromRoute] string? clientId,
+        [FromQuery(Name = "clientId")] string? queryClientId,
         [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
+        clientId ??= queryClientId;
         if (string.IsNullOrWhiteSpace(clientId))
         {
             return BadRequest();
@@ -62,10 +65,12 @@ public sealed class ApplicationSecretsController(
 
     [HttpGet]
     public async Task<IActionResult> GetAsync(
-        [FromRoute] string clientId,
+        [FromRoute] string? clientId,
+        [FromQuery(Name = "clientId")] string? queryClientId,
         [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
+        clientId ??= queryClientId;
         if (string.IsNullOrWhiteSpace(clientId))
         {
             return BadRequest();
@@ -89,11 +94,13 @@ public sealed class ApplicationSecretsController(
 
     [HttpDelete("{secretId:long}")]
     public async Task<IActionResult> DeleteAsync(
-        [FromRoute] string clientId,
+        [FromRoute] string? clientId,
+        [FromQuery(Name = "clientId")] string? queryClientId,
         [FromRoute] long secretId,
         [FromQuery] ApplicationActor actor,
         CancellationToken cancellationToken)
     {
+        clientId ??= queryClientId;
         if (string.IsNullOrWhiteSpace(clientId)
             || secretId <= 0)
         {

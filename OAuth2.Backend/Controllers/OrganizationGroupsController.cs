@@ -157,6 +157,15 @@ public sealed class OrganizationGroupsController(IOrganizationGroups organizatio
         return MutationResult(status);
     }
 
+    [HttpDelete("{groupId}/members")]
+    public Task<IActionResult> DeleteMemberByAccountIdAsync(
+        [FromRoute] string organizationId,
+        [FromRoute] string groupId,
+        [FromQuery] string memberAccountId,
+        [FromQuery] string accountId,
+        CancellationToken cancellationToken) =>
+        DeleteMemberAsync(organizationId, groupId, memberAccountId, accountId, cancellationToken);
+
     [HttpDelete("{groupId}/members/{memberAccountId}")]
     public async Task<IActionResult> DeleteMemberAsync(
         [FromRoute] string organizationId,

@@ -83,7 +83,7 @@ public sealed class OidcController(
             return BadRequest(new { error = "invalid_target" });
         }
 
-        if (!McpProfileAuthorization.TryValidate(
+        if (!McpAuthorization.TryValidate(
                 new OidcAuthorizationRequest
                 {
                     ClientId = code.ClientId,

@@ -13,6 +13,11 @@ public interface IAccountProfiles
         UpdateAccountProfileForm form,
         CancellationToken cancellationToken = default);
 
+    Task<AccountProfile?> PatchAsync(
+        string accountId,
+        PatchAccountProfileForm form,
+        CancellationToken cancellationToken = default);
+
     Task<AccountProfile?> UpdateNicknameAsync(
         string accountId,
         string? nickname,

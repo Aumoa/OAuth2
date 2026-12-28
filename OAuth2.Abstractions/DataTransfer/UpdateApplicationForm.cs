@@ -16,22 +16,29 @@ public sealed record UpdateApplicationForm
 
     public GroupClaimMapping? GroupClaimMapping { get; init; }
 
-    public bool Verify([NotNullWhen(false)] out string? error)
+    public bool Verify([NotNullWhen(false)] out string? error) =>
+        VerifyRedirectUris(RedirectUris, out error)
+        && VerifyAllowedScopes(AllowedScopes, out error)
+        && VerifyGroupClaimMapping(GroupClaimMapping, AllowedScopes, out error);
+
+    internal static bool VerifyRedirectUris(
+        IReadOnlyList<string>? values,
+        [NotNullWhen(false)] out string? error)
     {
-        if (RedirectUris is null)
+        if (values is null)
         {
             error = "body.redirectUris is missing";
             return false;
         }
 
-        if (RedirectUris.Count > MaxRedirectUris)
+        if (values.Count > MaxRedirectUris)
         {
             error = $"body.redirectUris exceeds {MaxRedirectUris} entries";
             return false;
         }
 
         var redirectUris = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var value in RedirectUris)
+        foreach (var value in values)
         {
             var redirectUri = value?.Trim();
             if (string.IsNullOrWhiteSpace(redirectUri))
@@ -59,14 +66,22 @@ public sealed record UpdateApplicationForm
             }
         }
 
-        if (AllowedScopes is null)
+        error = null;
+        return true;
+    }
+
+    internal static bool VerifyAllowedScopes(
+        IReadOnlyList<string>? values,
+        [NotNullWhen(false)] out string? error)
+    {
+        if (values is null)
         {
             error = "body.allowedScopes is missing";
             return false;
         }
 
         var allowedScopes = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var value in AllowedScopes)
+        foreach (var value in values)
         {
             var scope = value?.Trim();
             if (string.IsNullOrWhiteSpace(scope)
@@ -89,18 +104,26 @@ public sealed record UpdateApplicationForm
             return false;
         }
 
-        var hasOrganizationClaimScope = allowedScopes.Contains(OidcScopePolicy.GroupsScope)
-            || allowedScopes.Contains(OidcScopePolicy.OrganizationScope);
-        if (GroupClaimMapping is not null)
+        error = null;
+        return true;
+    }
+
+    internal static bool VerifyGroupClaimMapping(
+        GroupClaimMapping? mapping,
+        IReadOnlyList<string>? scopes,
+        [NotNullWhen(false)] out string? error)
+    {
+        if (mapping is not null)
         {
-            if (!hasOrganizationClaimScope)
+            if (scopes is not null && !scopes.Any(static value =>
+                value?.Trim() is OidcScopePolicy.GroupsScope or OidcScopePolicy.OrganizationScope))
             {
                 error = "body.groupClaimMapping requires the groups or organization scope";
                 return false;
             }
 
             if (!GroupClaimMappingPolicy.TryNormalize(
-                    GroupClaimMapping,
+                    mapping,
                     out _,
                     out var mappingError))
             {

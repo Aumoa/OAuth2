@@ -3,12 +3,29 @@ using OAuth2.Data;
 
 namespace OAuth2.OpenId;
 
-public static class McpProfileAuthorization
+public static class McpAuthorization
 {
     public const string ResourcePath = "/mcp";
     public const string MetadataPath = "/.well-known/oauth-protected-resource/mcp";
-    public const string ReadScope = "mcp:profile:read";
-    public const string WriteScope = "mcp:profile:write";
+    public const string ProfileRead = "mcp:profile:read";
+    public const string ProfileWrite = "mcp:profile:write";
+    public const string ApplicationsRead = "mcp:applications:read";
+    public const string ApplicationsWrite = "mcp:applications:write";
+    public const string OrganizationsRead = "mcp:organizations:read";
+    public const string OrganizationsWrite = "mcp:organizations:write";
+    public const string SecretsRead = "mcp:secrets:read";
+    public const string SecretsWrite = "mcp:secrets:write";
+    public const string OfflineAccessRead = "mcp:offline-access:read";
+    public const string OfflineAccessWrite = "mcp:offline-access:write";
+
+    public static IReadOnlyList<string> ToolScopes { get; } = Array.AsReadOnly(new[]
+    {
+        ProfileRead, ProfileWrite, ApplicationsRead, ApplicationsWrite, OrganizationsRead, OrganizationsWrite,
+        SecretsRead, SecretsWrite, OfflineAccessRead, OfflineAccessWrite
+    });
+
+    public static IReadOnlyList<string> SupportedScopes { get; } =
+        Array.AsReadOnly(new[] { OidcScopePolicy.OpenIdScope }.Concat(ToolScopes).ToArray());
 
     public static bool IsEnabled(OidcProviderOptions options) =>
         !string.IsNullOrWhiteSpace(options.McpClientId);
@@ -25,13 +42,13 @@ public static class McpProfileAuthorization
     {
         var hasResource = request.Resource is not null;
         var requestedScopes = OidcScopePolicy.Split(request.Scope);
-        var hasMcpScope = requestedScopes.Any(IsProfileScope);
+        var hasMcpScope = requestedScopes.Any(IsToolScope);
         if (hasResource && IsEnabled(options)
             && string.Equals(request.ClientId, options.McpClientId, StringComparison.Ordinal))
         {
             application = application with
             {
-                AllowedScopes = [OidcScopePolicy.OpenIdScope, ReadScope, WriteScope]
+                AllowedScopes = SupportedScopes
             };
         }
 
@@ -53,7 +70,7 @@ public static class McpProfileAuthorization
             error = "invalid_target";
             return false;
         }
-        if (!hasMcpScope || requestedScopes.Any(value => value != OidcScopePolicy.OpenIdScope && !IsProfileScope(value)))
+        if (!hasMcpScope || requestedScopes.Any(value => value != OidcScopePolicy.OpenIdScope && !IsToolScope(value)))
         {
             scope = null;
             error = "invalid_scope";
@@ -71,5 +88,5 @@ public static class McpProfileAuthorization
         return true;
     }
 
-    private static bool IsProfileScope(string scope) => scope is ReadScope or WriteScope;
+    private static bool IsToolScope(string scope) => ToolScopes.Contains(scope, StringComparer.Ordinal);
 }

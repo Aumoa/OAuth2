@@ -3,7 +3,7 @@ using OAuth2.OpenId;
 
 namespace OAuth2.Abstractions.Tests.OpenId;
 
-public sealed class McpProfileAuthorizationTests
+public sealed class McpAuthorizationTests
 {
     private const string Issuer = "https://sso.example.test";
     private const string ClientId = "mcp-client";
@@ -13,6 +13,8 @@ public sealed class McpProfileAuthorizationTests
     [Theory]
     [InlineData(ClientId, Resource, "openid mcp:profile:read", true, true)]
     [InlineData(ClientId, Resource, "openid mcp:profile:write", true, true)]
+    [InlineData(ClientId, Resource, "openid mcp:applications:write mcp:organizations:read mcp:secrets:write mcp:offline-access:read", true, true)]
+    [InlineData(ClientId, Resource, "openid mcp:organizations:unknown", true, false)]
     [InlineData(ClientId, Resource, "openid mcp:profile:read offline_access", true, false)]
     [InlineData(ClientId, Resource, "openid", true, false)]
     [InlineData(ClientId, Resource, "openid mcp:profile:read", false, false)]
@@ -49,7 +51,7 @@ public sealed class McpProfileAuthorizationTests
             CodeChallengeMethod = usePkce ? "S256" : null
         };
 
-        Assert.Equal(expected, McpProfileAuthorization.TryValidate(request, application,
+        Assert.Equal(expected, McpAuthorization.TryValidate(request, application,
             new OidcProviderOptions { Issuer = Issuer, McpClientId = ClientId }, out _, out _, out _));
     }
 }
