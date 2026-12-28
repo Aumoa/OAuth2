@@ -5,7 +5,7 @@ import { isValidPassword } from './password-policy';
 
 const pendingEmailVerificationSubKey = 'oauth2.pendingEmailVerificationSub';
 
-export type LoginState = 'authenticated' | 'emailVerificationRequired' | 'offlineConsentRequired';
+export type LoginState = 'authenticated' | 'emailVerificationRequired' | 'offlineConsentRequired' | 'mcpConsentRequired';
 
 export interface AuthorizationRequest {
   clientId: string;
@@ -17,6 +17,7 @@ export interface AuthorizationRequest {
   prompt?: string | null;
   maxAge?: string | null;
   claims?: string | null;
+  resource?: string | null;
   codeChallenge?: string | null;
   codeChallengeMethod?: string | null;
 }
@@ -284,7 +285,7 @@ export class Accounts {
 
       Accounts.clearPendingEmailVerificationSub();
       window.location.assign(redirectUri.href);
-    } else if (login.state !== 'offlineConsentRequired') {
+    } else if (login.state !== 'offlineConsentRequired' && login.state !== 'mcpConsentRequired') {
       throw new Error('Unknown login state.');
     }
 

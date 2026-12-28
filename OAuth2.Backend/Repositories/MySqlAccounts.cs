@@ -59,6 +59,17 @@ WHERE `account`.`id` = @id";
         return await connection.QueryFirstOrDefaultAsync<Account>(command);
     }
 
+    public async Task<string?> GetVerifiedAccountIdBySubjectAsync(
+        string subject, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(subject);
+        using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        return await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+            "SELECT `id` FROM `account` WHERE `sub` = BINARY @subject AND `verify_code` IS NULL",
+            new { subject }, cancellationToken: cancellationToken));
+    }
+
     public async Task<AccountRegistration?> AddAccountAsync(
         string id,
         string password,

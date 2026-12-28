@@ -6,6 +6,10 @@ public interface IBackendClient
 {
     Task<bool> AccountExistsAsync(string id, CancellationToken cancellationToken = default);
 
+    Task<BackendResponse<McpProfileIdentity>> ResolveMcpProfileIdentityAsync(string token, CancellationToken cancellationToken);
+
+    Task<BackendResponse<AccountProfile>> UpdateMcpProfileNicknameAsync(string accountId, string nickname, CancellationToken cancellationToken);
+
     Task<BackendResponse<AccountProfile>> GetAccountProfileAsync(
         string id,
         CancellationToken cancellationToken = default);

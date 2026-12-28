@@ -54,7 +54,9 @@ public sealed class OidcEndpointsController(
             ["request_parameter_supported"] = true,
             ["request_uri_parameter_supported"] = false,
             ["claims_parameter_supported"] = true,
-            ["scopes_supported"] = OidcScopePolicy.SupportedScopes,
+            ["scopes_supported"] = McpProfileAuthorization.IsEnabled(options.Value)
+                ? OidcScopePolicy.SupportedScopes.Concat([McpProfileAuthorization.ReadScope, McpProfileAuthorization.WriteScope]).ToArray()
+                : OidcScopePolicy.SupportedScopes,
             ["acr_values_supported"] = new[] { OidcClaimPolicy.PasswordAuthenticationContext },
             ["claims_supported"] = OidcClaimPolicy.ClaimNames.Append("acr").ToArray()
         });
@@ -75,6 +77,12 @@ public sealed class OidcEndpointsController(
         CancellationToken cancellationToken)
     {
         Response.Headers.Pragma = "no-cache";
+        var resources = Request.Form["resource"];
+        if (resources.Count > 1 || (resources.Count == 1 && string.IsNullOrWhiteSpace(resources[0])))
+        {
+            return BadRequest(new { error = "invalid_target" });
+        }
+        var resource = resources.Count == 1 ? resources[0] : null;
         var authorization = Request.Headers.Authorization.ToString();
         if (!TryResolveClientCredentials(
                 authorization,
@@ -91,6 +99,10 @@ public sealed class OidcEndpointsController(
 
         if (string.Equals(grantType, "refresh_token", StringComparison.Ordinal))
         {
+            if (resource is not null)
+            {
+                return BadRequest(new { error = "invalid_target" });
+            }
             if (string.IsNullOrWhiteSpace(refreshToken))
             {
                 return BadRequest(new { error = "invalid_request" });
@@ -135,7 +147,8 @@ public sealed class OidcEndpointsController(
                 ClientId = clientId,
                 ClientSecret = clientSecret,
                 RedirectUri = redirectUri,
-                CodeVerifier = codeVerifier
+                CodeVerifier = codeVerifier,
+                Resource = resource
             },
             cancellationToken);
         if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)

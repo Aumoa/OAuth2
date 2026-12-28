@@ -20,17 +20,27 @@ internal sealed class MySqlAccountProfiles(IOptions<MySqlOptions> mysqlOptions) 
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
 
+        return await GetProfileAsync(connection, accountId, null, cancellationToken);
+    }
+
+    private static async Task<AccountProfile?> GetProfileAsync(
+        MySqlConnection connection,
+        string accountId,
+        MySqlTransaction? transaction,
+        CancellationToken cancellationToken)
+    {
         var account = await connection.QuerySingleOrDefaultAsync<AccountProfileRow>(
             new CommandDefinition(
                 "SELECT `name` AS `FullName`, `updated_at` AS `UpdatedAt` FROM `account` WHERE `id` = @accountId",
                 new { accountId },
+                transaction,
                 cancellationToken: cancellationToken));
         if (account is null)
         {
             return null;
         }
 
-        var claims = await GetClaimsAsync(connection, accountId, null, cancellationToken);
+        var claims = await GetClaimsAsync(connection, accountId, transaction, cancellationToken);
         return CreateProfile(account.FullName, account.UpdatedAt, claims);
     }
 
@@ -63,36 +73,94 @@ internal sealed class MySqlAccountProfiles(IOptions<MySqlOptions> mysqlOptions) 
             });
         }
 
-        var updatedAt = DateTime.UtcNow;
         using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
-        var exists = await connection.QuerySingleOrDefaultAsync<string>(
-            new CommandDefinition(
-                "SELECT `id` FROM `account` WHERE `id` = @accountId FOR UPDATE",
-                new { accountId },
-                transaction,
-                cancellationToken: cancellationToken));
-        if (exists is null)
+        if (await LockAccountAsync(connection, transaction, accountId, cancellationToken) is null)
         {
             await transaction.RollbackAsync(cancellationToken);
             return null;
         }
 
+        var updatedAt = DateTime.UtcNow;
         await connection.ExecuteAsync(new CommandDefinition(
             "UPDATE `account` SET `name` = @fullName, `updated_at` = @updatedAt WHERE `id` = @accountId",
             new { accountId, fullName, updatedAt },
             transaction,
             cancellationToken: cancellationToken));
+
+        await ReplaceClaimsAsync(connection, transaction, accountId, updatedAt,
+            AccountProfileClaimTypes.Editable, claimValues, cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        return CreateProfile(fullName, updatedAt, claimValues);
+    }
+
+    public async Task<AccountProfile?> UpdateNicknameAsync(
+        string accountId,
+        string? nickname,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        nickname = nickname?.Trim();
+        if (nickname?.Length > UpdateAccountProfileForm.NicknameMaxLength)
+        {
+            throw new ArgumentException(
+                $"Nickname exceeds {UpdateAccountProfileForm.NicknameMaxLength} characters.", nameof(nickname));
+        }
+
+        using var connection = new MySqlConnection(mysqlOptions.Value.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        if (await LockAccountAsync(connection, transaction, accountId, cancellationToken) is null)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return null;
+        }
+
+        var updatedAt = DateTime.UtcNow;
+        await connection.ExecuteAsync(new CommandDefinition(
+            "UPDATE `account` SET `updated_at` = @updatedAt WHERE `id` = @accountId",
+            new { accountId, updatedAt },
+            transaction,
+            cancellationToken: cancellationToken));
+
+        AccountProfileClaim[] nicknameClaims = string.IsNullOrEmpty(nickname)
+            ? []
+            : [new AccountProfileClaim { Name = AccountProfileClaimTypes.Nickname, Value = nickname }];
+        await ReplaceClaimsAsync(connection, transaction, accountId, updatedAt,
+            [AccountProfileClaimTypes.Nickname], nicknameClaims, cancellationToken);
+
+        var profile = await GetProfileAsync(connection, accountId, transaction, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return profile;
+    }
+
+    private static Task<string?> LockAccountAsync(
+        MySqlConnection connection,
+        MySqlTransaction transaction,
+        string accountId,
+        CancellationToken cancellationToken) =>
+        connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+            "SELECT `id` FROM `account` WHERE `id` = @accountId FOR UPDATE",
+            new { accountId },
+            transaction,
+            cancellationToken: cancellationToken));
+
+    private static async Task ReplaceClaimsAsync(
+        MySqlConnection connection,
+        MySqlTransaction transaction,
+        string accountId,
+        DateTime updatedAt,
+        IReadOnlyList<string> claimNames,
+        IReadOnlyList<AccountProfileClaim> claimValues,
+        CancellationToken cancellationToken)
+    {
         await connection.ExecuteAsync(new CommandDefinition(
             "UPDATE `account_claim` SET `removed_at` = @updatedAt WHERE `account_id` = @accountId AND `name` IN @claimNames AND `removed_at` IS NULL",
-            new
-            {
-                accountId,
-                updatedAt,
-                claimNames = AccountProfileClaimTypes.Editable
-            },
+            new { accountId, updatedAt, claimNames },
             transaction,
             cancellationToken: cancellationToken));
 
@@ -104,9 +172,6 @@ internal sealed class MySqlAccountProfiles(IOptions<MySqlOptions> mysqlOptions) 
                 transaction,
                 cancellationToken: cancellationToken));
         }
-
-        await transaction.CommitAsync(cancellationToken);
-        return CreateProfile(fullName, updatedAt, claimValues);
     }
 
     private static async Task<IReadOnlyList<AccountProfileClaim>> GetClaimsAsync(

@@ -78,7 +78,12 @@ public sealed class OidcController(
             return InvalidGrant();
         }
 
-        if (!OidcAuthorizationPolicy.TryValidateRegisteredApplication(
+        if (!string.Equals(code.Resource, exchange.Resource, StringComparison.Ordinal))
+        {
+            return BadRequest(new { error = "invalid_target" });
+        }
+
+        if (!McpProfileAuthorization.TryValidate(
                 new OidcAuthorizationRequest
                 {
                     ClientId = code.ClientId,
@@ -91,9 +96,12 @@ public sealed class OidcController(
                         ? OidcAuthorizationPolicy.ConsentPrompt
                         : null,
                     CodeChallenge = code.CodeChallenge,
-                    CodeChallengeMethod = code.CodeChallengeMethod
+                    CodeChallengeMethod = code.CodeChallengeMethod,
+                    Resource = code.Resource,
+                    Claims = code.Claims
                 },
                 application,
+                oidcOptions.Value,
                 out var normalizedScope,
                 out _,
                 out _)
@@ -155,7 +163,8 @@ public sealed class OidcController(
             refreshToken,
             accessTokenId,
             requestedClaims,
-            application.AllowedScopes));
+            application.AllowedScopes,
+            code.Resource));
     }
 
     [HttpPost("token/refresh")]
@@ -278,6 +287,20 @@ public sealed class OidcController(
                 cancellationToken) is null)
         {
             return InvalidClient();
+        }
+
+        if (revocation.ClientId == oidcOptions.Value.McpClientId
+            && tokenIssuer.TryValidateMcpToken(revocation.Token, out var claims)
+            && claims is not null
+            && claims.TryGetValue("jti", out var jti)
+            && jti.ValueKind == System.Text.Json.JsonValueKind.String
+            && jti.GetString() is { Length: > 0 } accessTokenId
+            && claims.TryGetValue("exp", out var exp)
+            && exp.TryGetInt64(out var expiration))
+        {
+            var retention = TimeSpan.FromSeconds(expiration - DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            await authorizationCodes.RevokeAccessTokenAsync(accessTokenId, retention, cancellationToken);
+            return Ok();
         }
 
         await refreshTokens.RevokeAsync(

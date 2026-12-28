@@ -26,6 +26,16 @@ internal sealed class HttpBackendClient(HttpClient http) : IBackendClient
         return true;
     }
 
+    public Task<BackendResponse<McpProfileIdentity>> ResolveMcpProfileIdentityAsync(
+        string token, CancellationToken cancellationToken) =>
+        SendForValueAsync<OidcAccessTokenRequest, McpProfileIdentity>(
+            HttpMethod.Post, "/api/v1/mcp/profile/identity", new() { Token = token }, cancellationToken);
+
+    public Task<BackendResponse<AccountProfile>> UpdateMcpProfileNicknameAsync(
+        string accountId, string nickname, CancellationToken cancellationToken) =>
+        SendForValueAsync<string, AccountProfile>(
+            HttpMethod.Put, $"/api/v1/mcp/profile/nickname?accountId={Uri.EscapeDataString(accountId)}", nickname, cancellationToken);
+
     public async Task<BackendResponse<AccountProfile>> GetAccountProfileAsync(
         string id,
         CancellationToken cancellationToken = default)

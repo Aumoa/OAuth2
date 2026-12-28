@@ -60,6 +60,11 @@ public sealed class AuthorizationCodesController(
             });
         }
 
+        if (form.Authorization!.Resource is not null && !form.ConsentGranted)
+        {
+            return Ok(new LoginResponse { State = LoginStates.McpConsentRequired });
+        }
+
         var requiresOfflineConsent = RequiresOfflineAccessConsent(validation.NormalizedScope);
         var consentVersion = requiresOfflineConsent
             ? await ResolveOfflineConsentAsync(login.Id, form.Authorization!, validation.NormalizedScope, form.ConsentGranted, cancellationToken)
@@ -122,6 +127,17 @@ public sealed class AuthorizationCodesController(
 
         var authorization = form.Authorization!;
         var isSilent = OidcScopePolicy.Split(authorization.Prompt).Contains(OidcAuthorizationPolicy.NonePrompt, StringComparer.Ordinal);
+        if (authorization.Resource is not null)
+        {
+            if (isSilent)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "consent_required" });
+            }
+            if (!form.ConsentGranted)
+            {
+                return Ok(new LoginResponse { State = LoginStates.McpConsentRequired });
+            }
+        }
         var requiresOfflineConsent = RequiresOfflineAccessConsent(validation.NormalizedScope);
         var consentVersion = requiresOfflineConsent
             ? await ResolveOfflineConsentAsync(account.Id, authorization, validation.NormalizedScope, !isSilent && form.ConsentGranted, cancellationToken)
@@ -197,7 +213,8 @@ public sealed class AuthorizationCodesController(
                 authTime,
                 false,
                 authorization.Claims,
-                consentVersion),
+                consentVersion,
+                authorization.Resource),
             cancellationToken);
         var redirectUri = QueryHelpers.AddQueryString(
             authorization.RedirectUri!,

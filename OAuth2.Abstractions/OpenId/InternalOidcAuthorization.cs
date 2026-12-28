@@ -29,6 +29,12 @@ public static class InternalOidcAuthorization
             return false;
         }
 
+        if (request.Resource is not null)
+        {
+            error = "invalid_target";
+            return false;
+        }
+
         if (!string.Equals(request.RedirectUri, RedirectUri, StringComparison.Ordinal))
         {
             error = "invalid_redirect_uri";

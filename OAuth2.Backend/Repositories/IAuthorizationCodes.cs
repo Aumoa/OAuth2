@@ -16,5 +16,7 @@ public interface IAuthorizationCodes
     ValueTask<bool> RedeemAsync(
         string code, string accessTokenId, TimeSpan retention, CancellationToken cancellationToken);
 
+    ValueTask RevokeAccessTokenAsync(string accessTokenId, TimeSpan retention, CancellationToken cancellationToken);
+
     ValueTask<bool> IsAccessTokenRevokedAsync(string accessTokenId, CancellationToken cancellationToken);
 }

@@ -44,6 +44,16 @@ export default defineConfig(({ command }) => {
           changeOrigin: true,
           secure: false,
         },
+        '/revoke': {
+          target: 'https://localhost:7140',
+          changeOrigin: true,
+          secure: false,
+        },
+        '/mcp': {
+          target: 'https://localhost:7140',
+          changeOrigin: true,
+          secure: false,
+        },
         '/userinfo': {
           target: 'https://localhost:7140',
           changeOrigin: true,

@@ -8,7 +8,8 @@ namespace OAuth2.Services;
 
 public sealed class OidcAuthorizationRequestValidator(
     IApplications applications,
-    IOptions<OAuthOptions> oauthOptions)
+    IOptions<OAuthOptions> oauthOptions,
+    IOptions<OidcProviderOptions> oidcOptions)
 {
     public async Task<OidcAuthorizationValidation> ValidateAsync(
         OidcAuthorizationRequest? request,
@@ -48,9 +49,10 @@ public sealed class OidcAuthorizationRequestValidator(
             return Invalid("invalid_client");
         }
 
-        var isValid = OidcAuthorizationPolicy.TryValidateRegisteredApplication(
+        var isValid = McpProfileAuthorization.TryValidate(
             request,
             application,
+            oidcOptions.Value,
             out var scope,
             out var validationError,
             out var canRedirect);

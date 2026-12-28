@@ -27,7 +27,8 @@ public sealed class OidcTokenIssuer(
         string? refreshToken = null,
         string? accessTokenId = null,
         OidcRequestedClaims? requestedClaims = null,
-        IEnumerable<string>? allowedScopes = null)
+        IEnumerable<string>? allowedScopes = null,
+        string? accessTokenAudience = null)
     {
         var now = DateTimeOffset.UtcNow;
         var expiresAt = now.AddMinutes(options.Value.AccessTokenLifetimeMinutes);
@@ -41,7 +42,7 @@ public sealed class OidcTokenIssuer(
 
         var accessTokenClaims = CreateTokenClaims(
             userClaims,
-            clientId,
+            accessTokenAudience ?? clientId,
             authTime,
             now,
             expiresAt);
@@ -97,6 +98,20 @@ public sealed class OidcTokenIssuer(
             RefreshToken = refreshToken,
             Scope = scope
         };
+    }
+
+    public bool TryValidateMcpToken(string? token, out Dictionary<string, JsonElement>? claims)
+    {
+        claims = null;
+        var configuration = options.Value;
+        var issuer = GetIssuer();
+        return McpProfileAuthorization.IsEnabled(configuration)
+            && signingKey.TryValidate(token, "at+jwt", issuer, DateTimeOffset.UtcNow, out claims)
+            && claims is not null
+            && TryGetString(claims, "aud", out var audience)
+            && audience == McpProfileAuthorization.Resource(issuer)
+            && TryGetString(claims, "client_id", out var clientId)
+            && clientId == configuration.McpClientId;
     }
 
     public bool TryGetUserInfo(

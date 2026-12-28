@@ -145,6 +145,7 @@ public sealed class OidcAuthorizationController(
             MaxAge = Read("max_age"),
             RequestUri = requestUri,
             Claims = Read("claims"),
+            Resource = Read("resource"),
             CodeChallenge = Read("code_challenge"),
             CodeChallengeMethod = Read("code_challenge_method")
         };
@@ -211,6 +212,7 @@ public sealed class OidcAuthorizationController(
                 ["prompt"] = authorization.Prompt,
                 ["max_age"] = authorization.MaxAge,
                 ["claims"] = authorization.Claims,
+                ["resource"] = authorization.Resource,
                 ["code_challenge"] = authorization.CodeChallenge,
                 ["code_challenge_method"] = authorization.CodeChallengeMethod
             }));

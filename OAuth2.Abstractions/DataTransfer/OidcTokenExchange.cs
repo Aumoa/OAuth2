@@ -11,4 +11,5 @@ public sealed record OidcTokenExchange
     public required string RedirectUri { get; init; }
 
     public string? CodeVerifier { get; init; }
+    public string? Resource { get; init; }
 }

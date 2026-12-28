@@ -9,4 +9,5 @@ public sealed record OidcProviderOptions
     public int RefreshTokenLifetimeDays { get; init; } = 30;
 
     public string? SigningKeyPath { get; init; }
+    public string? McpClientId { get; init; }
 }

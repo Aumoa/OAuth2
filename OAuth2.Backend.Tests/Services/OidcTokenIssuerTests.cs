@@ -100,6 +100,44 @@ public sealed class OidcTokenIssuerTests
         Assert.DoesNotContain("name", idToken);
     }
 
+    [Fact]
+    public void Issue_BindsOnlyTheMcpAccessTokenToTheMcpAudience()
+    {
+        const string issuerUrl = "https://identity.example.com";
+        const string clientId = "mcp-client";
+        var options = Microsoft.Extensions.Options.Options.Create(
+            new OidcProviderOptions { Issuer = issuerUrl, McpClientId = clientId });
+        using var signingKey = new OidcSigningKey(
+            options, new DevelopmentEnvironment(), NullLogger<OidcSigningKey>.Instance);
+        var issuer = new OidcTokenIssuer(signingKey, options);
+        var account = new Account { Id = "user", Sub = "subject", Name = "User", Email = "user@example.com" };
+        var mapping = new GroupClaimMapping { Format = GroupClaimFormats.Dash, Selectors = [] };
+        var now = DateTimeOffset.UtcNow;
+        var resource = McpProfileAuthorization.Resource(issuerUrl);
+        var mcp = issuer.Issue(account, [], [], [], mapping, clientId,
+            $"openid {McpProfileAuthorization.ReadScope}", now.ToUnixTimeSeconds(), null,
+            accessTokenAudience: resource);
+        var ordinary = issuer.Issue(account, [], [], [], mapping, clientId,
+            "openid", now.ToUnixTimeSeconds(), null);
+
+        Assert.True(issuer.TryValidateMcpToken(mcp.AccessToken, out var mcpClaims));
+        Assert.Equal(resource, mcpClaims!["aud"].GetString());
+        Assert.Equal("subject", mcpClaims["sub"].GetString());
+        Assert.True(signingKey.TryValidate(mcp.IdToken, "JWT", issuerUrl, now, out var idToken));
+        Assert.Equal(clientId, idToken!["aud"].GetString());
+        Assert.False(issuer.TryValidateMcpToken(mcp.IdToken, out _));
+        Assert.False(issuer.TryValidateMcpToken(ordinary.AccessToken, out _));
+        Assert.False(issuer.TryGetUserInfo(mcp.AccessToken, out _, out _));
+        Assert.True(issuer.TryGetUserInfo(ordinary.AccessToken, out _, out _));
+
+        var expiredIssuer = new OidcTokenIssuer(signingKey, Microsoft.Extensions.Options.Options.Create(
+            options.Value with { AccessTokenLifetimeMinutes = -1 }));
+        var expired = expiredIssuer.Issue(account, [], [], [], mapping, clientId,
+            $"openid {McpProfileAuthorization.ReadScope}", now.ToUnixTimeSeconds(), null,
+            accessTokenAudience: resource);
+        Assert.False(issuer.TryValidateMcpToken(expired.AccessToken, out _));
+    }
+
     private sealed class DevelopmentEnvironment : IWebHostEnvironment
     {
         public string ApplicationName { get; set; } = "OAuth2.Backend.Tests";

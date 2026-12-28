@@ -59,11 +59,13 @@ const authorization = computed<AuthorizationRequest | null>(() => {
     prompt: queryValue('prompt'),
     maxAge: queryValue('max_age'),
     claims: queryValue('claims'),
+    resource: queryValue('resource'),
     codeChallenge,
     codeChallengeMethod,
   };
 });
 
+const isMcpConsent = computed(() => Boolean(authorization.value?.resource));
 const offlineConsentScopes = computed(() => authorization.value?.scope.split(/\s+/).filter(scope => scope !== 'offline_access').join(', '));
 const loginTitle = computed(() => clientName.value === null
   ? t('app.login.loadingTitle')
@@ -173,7 +175,7 @@ async function continueWithRememberedAccountAsync(
       authorization.value,
       approveOfflineAccess,
     );
-    if (login.state === 'offlineConsentRequired') {
+    if (login.state === 'offlineConsentRequired' || login.state === 'mcpConsentRequired') {
       consentGranted.value = false;
       pendingConsent.value = { kind: 'remembered', account };
     }
@@ -286,7 +288,7 @@ async function continueAsync(approveOfflineAccess = false) {
           authorization.value,
           approveOfflineAccess,
         );
-        if (login.state === 'offlineConsentRequired') {
+        if (login.state === 'offlineConsentRequired' || login.state === 'mcpConsentRequired') {
           consentGranted.value = false;
           pendingConsent.value = { kind: 'password' };
         } else {
@@ -573,8 +575,8 @@ button:disabled {
       <label class="offline-consent">
         <input v-model="consentGranted" type="checkbox" :disabled="requesting || sessionChanged" />
         <span>
-          <strong>{{ t('app.login.offlineConsentTitle', { client: clientName }) }}</strong>
-          {{ t('app.login.offlineConsentDescription') }}
+          <strong>{{ t(isMcpConsent ? 'app.login.mcpConsentTitle' : 'app.login.offlineConsentTitle', { client: clientName }) }}</strong>
+          {{ t(isMcpConsent ? 'app.login.mcpConsentDescription' : 'app.login.offlineConsentDescription') }}
           <small>{{ offlineConsentScopes }}</small>
         </span>
       </label>

@@ -11,6 +11,7 @@ public sealed record EmailVerificationDelivery(string Sub, string VerifyCode, st
 public interface IAccounts
 {
     Task<Account?> GetAccountAsync(string id, CancellationToken cancellationToken = default);
+    Task<string?> GetVerifiedAccountIdBySubjectAsync(string subject, CancellationToken cancellationToken = default);
 
     Task<AccountRegistration?> AddAccountAsync(
         string id,

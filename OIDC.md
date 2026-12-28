@@ -94,6 +94,22 @@ Profile scopes grant claims through UserInfo. Use the `claims` parameter to
 request specific ID token claims within the application's allowed scopes.
 The ID token's `acr` describes the password authentication behind the session.
 
+## MCP profile management
+
+Set `OpenId__McpClientId` on both Frontend and Backend to the ID of a
+registered MCP client. Use a dedicated application with its registered HTTPS
+or loopback HTTP callback. Configure the MCP client to connect over Streamable
+HTTP to `<issuer>/mcp` using its registered client ID. The Frontend serves
+protected resource metadata at `/.well-known/oauth-protected-resource/mcp`.
+Route both paths to the Frontend through the public proxy.
+
+The client sends the exact `<issuer>/mcp` URL as `resource` at both authorization
+and code exchange. Use Authorization Code with PKCE S256 and request `openid`
+with `mcp:profile:read` for `get_my_profile` or `mcp:profile:write` for
+`update_my_profile`. The user approves the requested access on the login
+screen. `update_my_profile` accepts a `nickname` string. An empty string
+clears the nickname.
+
 ## Application identifiers
 
 Existing applications retain their OAuth client IDs. New registrations accept an

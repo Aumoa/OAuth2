@@ -3,6 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.StaticFiles;
 using OAuth2.Options;
 using OAuth2.OpenId;
+using OAuth2.Mcp;
 using OAuth2.Security;
 using OAuth2.Services;
 using BffSessionOptions = OAuth2.Options.SessionOptions;
@@ -16,6 +17,11 @@ using var tlsCertificates = builder.Environment.IsDevelopment() && !tls.Exists()
 // Add services to the container.
 Configure(builder.Services, builder.Configuration, tlsCertificates);
 builder.Services.AddControllers();
+var openId = builder.Configuration.GetRequiredSection("OpenId").Get<OidcProviderOptions>()!;
+if (McpProfileAuthorization.IsEnabled(openId))
+{
+    builder.Services.AddSsoMcp();
+}
 builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
 
 var app = builder.Build();
@@ -41,9 +47,19 @@ app.UseResponseCompression();
 app.UseDefaultFiles();
 app.UseStaticFiles(CreateStaticFileOptions());
 
+if (McpProfileAuthorization.IsEnabled(openId))
+{
+    app.UseSsoMcpOriginValidation(openId);
+    app.UseAuthentication();
+}
 app.UseAuthorization();
 
 app.MapControllers();
+if (McpProfileAuthorization.IsEnabled(openId))
+{
+    app.UseSsoMcpScopeChallenge(openId);
+    app.MapSsoMcp(openId);
+}
 MapSpaFallback(app);
 
 app.Run();
@@ -77,7 +93,8 @@ static void MapSpaFallback(WebApplication app)
         "/token",
         "/revoke",
         "/userinfo",
-        "/jwks"
+        "/jwks",
+        McpProfileAuthorization.ResourcePath
     ];
 
     app.MapFallback(async context =>

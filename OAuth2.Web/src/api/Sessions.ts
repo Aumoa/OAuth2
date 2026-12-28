@@ -56,7 +56,7 @@ export class Sessions {
     }
 
     const login = await response.json() as LoginResponse;
-    if (login.state === 'offlineConsentRequired') {
+    if (login.state === 'offlineConsentRequired' || login.state === 'mcpConsentRequired') {
       return login;
     }
 
